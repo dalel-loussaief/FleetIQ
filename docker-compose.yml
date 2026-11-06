@@ -1,0 +1,171 @@
+services:
+
+  # -------------------------------
+  # POSTGRESQL - Base transactionnelle d'Odoo
+  # -------------------------------
+  postgres:
+    image: postgres:15
+    container_name: fleetiq-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odoo -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+
+  # -------------------------------
+  # ODOO - ERP
+  # -------------------------------
+  odoo:
+    image: odoo:17.0
+    container_name: fleetiq-odoo
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8070:8069"
+    environment:
+      HOST: postgres
+      USER: odoo
+      PASSWORD: ${PG_PASSWORD}
+    volumes:
+      - ./odoo/addons:/mnt/extra-addons
+      - ./odoo/odoo.conf:/etc/odoo/odoo.conf
+      - odoo_data:/var/lib/odoo
+
+
+  # -------------------------------
+  # KAFKA - Event Streaming
+  # -------------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.7.1
+    container_name: fleetiq-kafka
+    hostname: kafka
+    restart: unless-stopped
+
+    ports:
+      - "9092:29092"
+
+    environment:
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:29093"
+
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:29092"
+
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9092"
+
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - kafka-topics --bootstrap-server kafka:9092 --list
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+
+  # -------------------------------
+  # KAFKA-INIT - Création automatique des topics
+  # -------------------------------
+  kafka-init:
+    image: confluentinc/cp-kafka:7.7.1
+    container_name: fleetiq-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        for t in vehicle-gps telemetry-events mission-events invalid-events; do
+          kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic $$t --partitions 3 --replication-factor 1
+        done
+        echo "Topics crees :"
+        kafka-topics --bootstrap-server kafka:9092 --list
+
+
+  # -------------------------------
+  # MONGODB - NoSQL Database
+  # -------------------------------
+  mongo:
+    image: mongo:7.0
+    container_name: fleetiq-mongo
+    restart: unless-stopped
+
+    ports:
+      - "27017:27017"
+
+    environment:
+      MONGO_INITDB_DATABASE: fleetiq
+      MONGO_INITDB_ROOT_USERNAME: fleetiq
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+
+    volumes:
+      - mongo_data:/data/db
+
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "db.adminCommand('ping').ok"
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+
+  # -------------------------------
+  # TRACCAR - GPS Tracking
+  # -------------------------------
+  traccar:
+    image: traccar/traccar:6.16
+    container_name: fleetiq-traccar
+    restart: unless-stopped
+
+    ports:
+      - "8082:8082"
+      - "5055:5055"
+
+    volumes:
+      - traccar_data:/opt/traccar/data
+      - traccar_logs:/opt/traccar/logs
+
+
+# -------------------------------
+# PERSISTENT VOLUMES
+# -------------------------------
+volumes:
+  pg_data:
+  odoo_data:
+  kafka_data:
+  mongo_data:
+  traccar_data:
+  traccar_logs:

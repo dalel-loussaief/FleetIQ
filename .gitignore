@@ -1,0 +1,69 @@
+
+# ===================================
+# ENVIRONMENT / SECRETS
+# ===================================
+.env
+.env.*
+!.env.example
+
+# ===================================
+# PYTHON
+# ===================================
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ===================================
+# IDE
+# ===================================
+.vscode/
+.idea/
+*.swp
+
+# ===================================
+# LOGS
+# ===================================
+*.log
+logs/
+
+# ===================================
+# DOCKER / DATABASE
+# ===================================
+mongo_data/
+kafka_data/
+traccar_data/
+traccar_logs/
+
+# ===================================
+# SPARK
+# ===================================
+spark-warehouse/
+metastore_db/
+artifacts/
+checkpoints/
+spark-checkpoints/
+
+# ===================================
+# GENERATED DATA
+# ===================================
+*.csv
+*.parquet
+*.avro
+
+# Ignore large JSONL datasets
+bigdata/data/*.jsonl
+
+# Keep the data folder structure
+!bigdata/data/.gitkeep
+
+# ===================================
+# SYSTEM
+# ===================================
+.DS_Store
+Thumbs.db
+desktop.ini

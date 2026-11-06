@@ -1,0 +1,90 @@
+<odoo>
+  <record id="view_mission_tree" model="ir.ui.view">
+    <field name="name">fleet.mission.tree</field>
+    <field name="model">fleet.mission</field>
+    <field name="arch" type="xml">
+      <tree>
+        <field name="name"/><field name="vehicle_id"/><field name="driver_id"/>
+        <field name="origin"/><field name="destination"/>
+        <field name="planned_start"/><field name="state"/>
+      </tree>
+    </field>
+  </record>
+
+  <record id="view_mission_form" model="ir.ui.view">
+    <field name="name">fleet.mission.form</field>
+    <field name="model">fleet.mission</field>
+    <field name="arch" type="xml">
+      <form>
+        <header><field name="state" widget="statusbar"/></header>
+        <sheet>
+          <group>
+            <group>
+              <field name="name"/><field name="vehicle_id"/><field name="driver_id"/>
+              <field name="origin"/><field name="destination"/>
+            </group>
+            <group>
+              <field name="planned_start"/><field name="planned_end"/>
+              <field name="actual_start"/><field name="actual_end"/>
+              <field name="state"/>
+            </group>
+          </group>
+          <field name="incident_ids"/>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <record id="view_incident_tree" model="ir.ui.view">
+    <field name="name">fleet.incident.tree</field>
+    <field name="model">fleet.incident</field>
+    <field name="arch" type="xml">
+      <tree>
+        <field name="name"/><field name="date"/><field name="type"/>
+        <field name="mission_id"/><field name="vehicle_id"/>
+      </tree>
+    </field>
+  </record>
+
+  <record id="view_incident_form" model="ir.ui.view">
+    <field name="name">fleet.incident.form</field>
+    <field name="model">fleet.incident</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <group>
+            <field name="name"/><field name="date"/><field name="type"/>
+            <field name="mission_id"/><field name="vehicle_id"/>
+            <field name="description"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <record id="view_vehicle_ref" model="ir.ui.view">
+    <field name="name">fleet.vehicle.form.ref</field>
+    <field name="model">fleet.vehicle</field>
+    <field name="inherit_id" ref="fleet.fleet_vehicle_view_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//field[@name='license_plate']" position="after">
+        <field name="vehicle_ref" placeholder="VEH-001"/>
+      </xpath>
+    </field>
+  </record>
+
+  <record id="action_mission" model="ir.actions.act_window">
+    <field name="name">Missions</field>
+    <field name="res_model">fleet.mission</field>
+    <field name="view_mode">tree,form</field>
+  </record>
+  <record id="action_incident" model="ir.actions.act_window">
+    <field name="name">Incidents</field>
+    <field name="res_model">fleet.incident</field>
+    <field name="view_mode">tree,form</field>
+  </record>
+
+  <menuitem id="menu_mission_root" name="Missions" sequence="40"/>
+  <menuitem id="menu_mission" name="Missions" parent="menu_mission_root" action="action_mission"/>
+  <menuitem id="menu_incident" name="Incidents" parent="menu_mission_root" action="action_incident"/>
+</odoo>
