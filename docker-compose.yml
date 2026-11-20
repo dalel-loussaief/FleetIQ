@@ -104,7 +104,7 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
-        for t in vehicle-gps telemetry-events mission-events invalid-events; do
+        for t in vehicle-gps vehicle-trips fuel-events mission-events maintenance-events invalid-events; do
           kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic $$t --partitions 3 --replication-factor 1
         done
         echo "Topics crees :"
@@ -143,6 +143,30 @@ services:
 
 
   # -------------------------------
+  # SPARK - Traitement streaming Kafka -> MongoDB
+  # -------------------------------
+  spark-stream:
+    build: ./spark
+    container_name: fleetiq-spark-stream
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    env_file: .env
+    volumes:
+      - ./spark:/app
+      - spark_checkpoints:/checkpoints
+    command: >
+      /opt/spark/bin/spark-submit
+      --master local[*]
+      --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1
+      --conf spark.jars.ivy=/tmp/ivy
+      /app/stream_job.py
+
+
+  # -------------------------------
   # TRACCAR - GPS Tracking
   # -------------------------------
   traccar:
@@ -169,3 +193,4 @@ volumes:
   mongo_data:
   traccar_data:
   traccar_logs:
+  spark_checkpoints:
