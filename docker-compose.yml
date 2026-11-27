@@ -1,18 +1,22 @@
+
 services:
 
-  # -------------------------------
-  # POSTGRESQL - Base transactionnelle d'Odoo
-  # -------------------------------
+  # ===================================
+  # POSTGRESQL - ODOO DATABASE
+  # ===================================
   postgres:
     image: postgres:15
     container_name: fleetiq-postgres
     restart: unless-stopped
+
     environment:
       POSTGRES_USER: odoo
       POSTGRES_PASSWORD: ${PG_PASSWORD}
       POSTGRES_DB: postgres
+
     volumes:
       - pg_data:/var/lib/postgresql/data
+
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U odoo -d postgres"]
       interval: 10s
@@ -20,31 +24,35 @@ services:
       retries: 10
 
 
-  # -------------------------------
+  # ===================================
   # ODOO - ERP
-  # -------------------------------
+  # ===================================
   odoo:
     image: odoo:17.0
     container_name: fleetiq-odoo
     restart: unless-stopped
+
     depends_on:
       postgres:
         condition: service_healthy
+
     ports:
       - "8070:8069"
+
     environment:
       HOST: postgres
       USER: odoo
       PASSWORD: ${PG_PASSWORD}
+
     volumes:
       - ./odoo/addons:/mnt/extra-addons
       - ./odoo/odoo.conf:/etc/odoo/odoo.conf
       - odoo_data:/var/lib/odoo
 
 
-  # -------------------------------
-  # KAFKA - Event Streaming
-  # -------------------------------
+  # ===================================
+  # KAFKA - EVENT STREAMING
+  # ===================================
   kafka:
     image: confluentinc/cp-kafka:7.7.1
     container_name: fleetiq-kafka
@@ -91,29 +99,34 @@ services:
       retries: 10
 
 
-  # -------------------------------
-  # KAFKA-INIT - Création automatique des topics
-  # -------------------------------
+  # ===================================
+  # KAFKA INIT - TOPICS
+  # ===================================
   kafka-init:
     image: confluentinc/cp-kafka:7.7.1
     container_name: fleetiq-kafka-init
+
     depends_on:
       kafka:
         condition: service_healthy
+
     restart: "no"
+
     entrypoint: ["/bin/bash", "-c"]
+
     command:
       - |
         for t in vehicle-gps vehicle-trips fuel-events mission-events maintenance-events invalid-events; do
           kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic $$t --partitions 3 --replication-factor 1
         done
+
         echo "Topics crees :"
         kafka-topics --bootstrap-server kafka:9092 --list
 
 
-  # -------------------------------
-  # MONGODB - NoSQL Database
-  # -------------------------------
+  # ===================================
+  # MONGODB - NOSQL DATABASE
+  # ===================================
   mongo:
     image: mongo:7.0
     container_name: fleetiq-mongo
@@ -123,8 +136,7 @@ services:
       - "27017:27017"
 
     environment:
-      MONGO_INITDB_DATABASE: fleetiq
-      MONGO_INITDB_ROOT_USERNAME: fleetiq
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
 
     volumes:
@@ -132,32 +144,56 @@ services:
 
     healthcheck:
       test:
-        - CMD
-        - mongosh
-        - --quiet
-        - --eval
-        - "db.adminCommand('ping').ok"
+        - CMD-SHELL
+        - mongosh --quiet --username "$$MONGO_INITDB_ROOT_USERNAME" --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand('ping').ok"
       interval: 10s
       timeout: 10s
       retries: 10
+      start_period: 20s
 
 
-  # -------------------------------
-  # SPARK - Traitement streaming Kafka -> MongoDB
-  # -------------------------------
+  # ===================================
+  # MONGO EXPRESS - DATABASE INTERFACE
+  # ===================================
+  mongo-express:
+    image: mongo-express:1.0.2
+    container_name: fleetiq-mongo-express
+    restart: unless-stopped
+
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+    ports:
+      - "8081:8081"
+
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+      ME_CONFIG_BASICAUTH_PASSWORD: admin
+
+
+  # ===================================
+  # SPARK - KAFKA TO MONGODB
+  # ===================================
   spark-stream:
     build: ./spark
     container_name: fleetiq-spark-stream
     restart: unless-stopped
+
     depends_on:
       kafka:
         condition: service_healthy
       mongo:
         condition: service_healthy
-    env_file: .env
+
+    env_file:
+      - .env
+
     volumes:
       - ./spark:/app
       - spark_checkpoints:/checkpoints
+
     command: >
       /opt/spark/bin/spark-submit
       --master local[*]
@@ -166,9 +202,9 @@ services:
       /app/stream_job.py
 
 
-  # -------------------------------
-  # TRACCAR - GPS Tracking
-  # -------------------------------
+  # ===================================
+  # TRACCAR - GPS TRACKING
+  # ===================================
   traccar:
     image: traccar/traccar:6.16
     container_name: fleetiq-traccar
@@ -183,9 +219,28 @@ services:
       - traccar_logs:/opt/traccar/logs
 
 
-# -------------------------------
+  # ===================================
+  # CONNECTOR - ODOO / MONGODB
+  # ===================================
+  connector:
+    build: ./connector
+    container_name: fleetiq-connector
+    restart: unless-stopped
+
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+    env_file:
+      - .env
+
+    ports:
+      - "8000:8000"
+
+
+# ===================================
 # PERSISTENT VOLUMES
-# -------------------------------
+# ===================================
 volumes:
   pg_data:
   odoo_data:

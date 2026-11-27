@@ -46,3 +46,5 @@ docker compose up -d odoo
 docker compose down
 docker volume ls
 docker volume rm NOM_DU_VOLUME_MONGO
+
+Authorize et saisis fleetiq-cle-secrete-123
