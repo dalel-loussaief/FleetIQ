@@ -236,8 +236,49 @@ services:
 
     ports:
       - "8000:8000"
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    container_name: fleetiq-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9201:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
-
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.5.7
+    container_name: fleetiq-kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "127.0.0.1:5602:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - default
+  logstash:
+    image: docker.elastic.co/logstash/logstash:9.5.7
+    container_name: fleetiq-logstash
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    environment:
+      - LS_JAVA_OPTS=-Xms256m -Xmx256m
+    depends_on:
+      - kafka
+      - elasticsearch
+    networks:
+      - default
 # ===================================
 # PERSISTENT VOLUMES
 # ===================================
@@ -249,3 +290,4 @@ volumes:
   traccar_data:
   traccar_logs:
   spark_checkpoints:
+  elasticsearch_data:

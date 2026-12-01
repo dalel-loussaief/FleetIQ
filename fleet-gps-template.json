@@ -1,0 +1,35 @@
+
+{
+  "index_patterns": ["fleet-gps-*"],
+  "priority": 200,
+  "template": {
+    "mappings": {
+      "properties": {
+        "event_id": {
+          "type": "keyword"
+        },
+        "event_type": {
+          "type": "keyword"
+        },
+        "vehicle_id": {
+          "type": "keyword"
+        },
+        "timestamp": {
+          "type": "date"
+        },
+        "@timestamp": {
+          "type": "date"
+        },
+        "speed_kmh": {
+          "type": "double"
+        },
+        "source": {
+          "type": "keyword"
+        },
+        "location": {
+          "type": "geo_point"
+        }
+      }
+    }
+  }
+}
