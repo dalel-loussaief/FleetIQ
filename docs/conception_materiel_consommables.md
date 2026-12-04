@@ -179,6 +179,32 @@ Légende : **O** = obligatoire, **D** = défaut, **M2O** = Many2one, **O2M** = O
 | Champ technique | Libellé | Type | Règle |
 |---|---|---|---|
 | `consumable_move_ids` | Consommations de la mission | O2M `fleet.consumable.move` | Alimente le coût par mission |
+| `client_id` | Client | M2O `res.partner` | Destinataire de la facture |
+| `company_id` | Société | M2O `res.company` | Défaut = société courante |
+| `currency_id` | Devise | M2O `res.currency` | Défaut = devise de la société |
+| `invoice_ref` | N° facture | Char | Séquence `FAC/AAAA/NNNN`, unique |
+| `invoice_date` | Date facture | Date | Défaut = date du jour |
+| `invoice_state` | État facture | Selection `draft/validated` | Valide le document imprimé |
+| `distance_km` | Distance | Float | Base du calcul HT |
+| `unit_price` | Prix au km | Monetary | `amount_untaxed = distance_km × unit_price` |
+| `amount_untaxed` | Montant HT | Monetary | Calculé, modifiable manuellement |
+| `tax_rate` | TVA (%) | Float | Défaut 19 %, paramétrable |
+| `amount_tax` | TVA | Monetary | `amount_untaxed × tax_rate / 100` |
+| `amount_total` | Total TTC | Monetary | `amount_untaxed + amount_tax` |
+
+#### 3.9.1 Facturation et impression
+
+- La séquence `fleet.mission.invoice` produit `FAC/AAAA/NNNN` et reste alignée
+  sur la plus grande référence existante pour éviter tout doublon.
+- Le bouton **Facturer & imprimer** attribue la référence si nécessaire, passe
+  `invoice_state` à `validated` puis lance le rapport QWeb
+  `fleet_equipment.report_mission_invoice`.
+- Le PDF A4 reprend l'en-tête société (`web.external_layout`), le client, le
+  détail de la mission, la distance, le prix au km, la TVA et le total TTC.
+- Le rapport est aussi disponible dans **Imprimer → Facture de mission** et
+  depuis le menu **FleetIQ → Factures**.
+- Aucune donnée GPS brute n'entre dans la facture : seules les données métier
+  Odoo sont imprimées.
 
 ### 3.10 `fleet.dashboard` (Model, fiche unique) — indicateurs
 
@@ -195,6 +221,9 @@ Une fiche unique `fleet_dashboard_main` est créée par les données du module ;
 | `mission_active` | Missions en cours | `state in (ongoing, late)` |
 | `mission_done` | Missions terminées | `state = done` |
 | `mission_late` | Missions en retard | `state = late` |
+| `mission_revenue_total` | CA missions facturé | `Σ amount_total` des missions `validated` |
+| `invoice_draft_count` | Missions à facturer | `invoice_state = draft` |
+| `invoice_validated_count` | Factures validées | `invoice_state = validated` |
 | `incident_total` | Incidents | `fleet.incident` |
 | `equipment_total` | Matériels | `fleet.equipment` |
 | `equipment_installed` | Matériels installés | `state = installed` |
@@ -221,7 +250,8 @@ Une fiche unique `fleet_dashboard_main` est créée par les données du module ;
 4. **Coûts** : `total_cost = quantity × unit_cost` ; les totaux par véhicule, mission et intervention dérivent des mouvements, sans double saisie.
 5. **Rappels** : `next_inspection_date` et `min_stock` déclenchent des alertes par comparaison simple — aucune prédiction, conformément au cahier des charges.
 6. **Synchronisation** : chaque échange peut être tracé dans `fleet.sync.log` ; `event_id` unique évite les doublons ; `retry_count` et `error_message` permettent la reprise après erreur.
-7. **Sécurité** : aucune donnée GPS brute, aucun secret, aucun mot de passe dans le code ou dans ces champs.
+7. **Facturation** : `amount_untaxed = distance_km × unit_price` (modifiable), `amount_tax = amount_untaxed × tax_rate / 100`, `amount_total = amount_untaxed + amount_tax`. La référence `invoice_ref` est unique et générée par séquence ; le bouton d'impression valide la facture.
+8. **Sécurité** : aucune donnée GPS brute, aucun secret, aucun mot de passe dans le code ou dans ces champs.
 
 ---
 
@@ -235,11 +265,16 @@ Une fiche unique `fleet_dashboard_main` est créée par les données du module ;
 | `view_consumable_tree` / `_form` | `fleet.consumable` | Catalogue, stock en rouge sous le seuil |
 | `view_consumable_move_tree` / `_form` | `fleet.consumable.move` | Entrées/sorties avec coût calculé |
 | `view_sync_log_tree` / `_form` | `fleet.sync.log` | Journal des échanges |
-| `view_dashboard_form` | `fleet.dashboard` | Indicateurs de flotte et d'atelier |
+| `view_dashboard_form` | `fleet.dashboard` | Indicateurs de flotte, d'atelier et de facturation |
 | Héritage `fleet.fleet_vehicle_view_form` | `fleet.vehicle` | Statut opérationnel + onglet Matériel & consommables |
-| Héritage `maintenance.maintenance_request_view_form` | `maintenance.request` | Matériel Fleet + consommables utilisés |
+| Héritage `fleet_mission.view_mission_form` | `fleet.mission` | Onglet Facturation + bouton **Facturer & imprimer** |
+| Héritage `fleet_mission.view_mission_tree` | `fleet.mission` | Client, total TTC, état facture |
+| `view_mission_invoice_tree` | `fleet.mission` | Liste dédiée des factures |
+| `report_mission_invoice` | `fleet.mission` | PDF A4 « Facture de mission » |
 
 Menu racine **« Matériel & Consommables »** (séquence 50) : Équipements, Catégories, Affectations, Consommables, Mouvements, Synchronisation, Tableau de bord.
+
+Le menu racine **« FleetIQ »** (séquence 1) regroupe : Tableau de bord, Véhicules, Missions, Factures, Incidents, Matériels, Consommables, Mouvements, Synchronisation Big Data.
 
 ---
 
@@ -329,7 +364,7 @@ docker compose exec postgres psql -U odoo -d fleetiq -c \
 
 ### 9.1 Données de démonstration
 
-Le script `scripts/seed_fleetiq_data.py` crée un jeu de données complet et idempotent : 8 véhicules (`VEH-001` à `VEH-008`), 6 conducteurs, 9 missions, 3 incidents, 8 matériels, 5 consommables, 13 mouvements, 1 intervention et 5 journaux de synchronisation.
+Le script `scripts/seed_fleetiq_data.py` crée un jeu de données complet et idempotent : 8 véhicules (`VEH-001` à `VEH-008`), 6 conducteurs, 4 clients, 9 missions facturables, 3 incidents, 8 matériels, 5 consommables, 13 mouvements, 1 intervention et 5 journaux de synchronisation.
 
 ```bash
 # Linux / macOS / Git Bash
@@ -340,7 +375,7 @@ Get-Content -Raw scripts/seed_fleetiq_data.py |
   docker compose run --rm -T odoo odoo shell -d fleetiq --no-http
 ```
 
-Le menu racine **FleetIQ** regroupe ensuite : Tableau de bord, Véhicules, Missions, Incidents, Matériels, Consommables, Mouvements et Synchronisation Big Data.
+Le menu racine **FleetIQ** regroupe ensuite : Tableau de bord, Véhicules, Missions, Factures, Incidents, Matériels, Consommables, Mouvements et Synchronisation Big Data.
 
 ---
 
@@ -357,8 +392,10 @@ Le module a été installé et mis à jour sur la base `fleetiq` (Odoo 17 en Doc
 | Drapeau `immobilized = True` | `operational_state = immobilized` (priorité respectée) |
 | Sortie de 32,5 unités à 1,75 | `stock_qty = -32,5`, `total_cost = 56,88`, `vehicle.consumable_cost_total = 56,88` |
 | Tableau de bord | `vehicle_total = 1`, `mission_active = 1`, `equipment_installed = 1`, `consumable_month_cost = 56,88` |
+| Facture de mission | `amount_total = 267,75` pour `FAC/2026/0001` (225,00 HT + 42,75 TVA) |
+| Rendu PDF QWeb | `%PDF` généré (30 176 octets), aucune erreur de template |
 
-Les contraintes d'unicité (`ref`, `event_id`) et la validation `quantity > 0` sont déclarées au niveau Odoo/SQL.
+Les contraintes d'unicité (`ref`, `event_id`, `invoice_ref`) et la validation `quantity > 0` sont déclarées au niveau Odoo/SQL. La séquence de facture est alignée sur la plus grande référence existante pour éviter les doublons.
 
 ### 10.1 Données réelles chargées
 
@@ -373,6 +410,7 @@ Le script de démonstration a ensuite été exécuté et **commité** sur la bas
 | Consommables | 5 (valeur du stock 5 092,75) |
 | Mouvements | 13 (coût consommables 792,25) |
 | Journal de synchronisation | 5 (1 pending, 1 sent, 2 ack, 1 error) |
+| Factures | 5 validées, 4 brouillons, CA facturé 966,88 TTC |
 
 ## 11. Fichiers produits
 
@@ -383,5 +421,10 @@ Le script de démonstration a ensuite été exécuté et **commité** sur la bas
 - `odoo/addons/fleet_equipment/views/views.xml`
 - `odoo/addons/fleet_equipment/security/ir.model.access.csv`
 - `odoo/addons/fleet_equipment/data/dashboard_data.xml`
+- `odoo/addons/fleet_equipment/data/sequence.xml`
+- `odoo/addons/fleet_equipment/report/report_mission_invoice.xml`
 - `odoo/addons/fleet_equipment/README.md`
 - `scripts/seed_fleetiq_data.py` (données de démonstration)
+- `.opencode/skills/frontend-design/SKILL.md`
+- `.opencode/skills/odoo-ui-design/SKILL.md`
+- `.opencode/skills/qweb-report-design/SKILL.md`

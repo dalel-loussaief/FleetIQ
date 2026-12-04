@@ -10,9 +10,12 @@ Extension Odoo 17 du module `fleet_mission`.
 - `fleet.consumable` : matières/consommables (`CONS-001`), unité, coût, stock calculé.
 - `fleet.consumable.move` : entrées/sorties rattachées à un véhicule, matériel, mission ou maintenance.
 - `fleet.sync.log` : journal Odoo ↔ Big Data avec `event_id` unique, statut, erreurs, tentatives.
-- `fleet.dashboard` : indicateurs descriptifs (TransientModel).
+- `fleet.dashboard` : indicateurs descriptifs (fiche unique, bouton de rafraîchissement).
 - Extensions : `fleet.vehicle` (statut opérationnel, matériels, consommations),
-  `fleet.mission` (consommations), `maintenance.request` (matériel Fleet, consommables).
+  `fleet.mission` (consommations, client, distance, prix, TVA, facture),
+  `maintenance.request` (matériel Fleet, consommables).
+- Facturation : séquence `FAC/AAAA/NNNN`, bouton **Facturer & imprimer**,
+  rapport PDF A4 `report_mission_invoice.xml` et menu **Factures**.
 
 ## Installation
 
@@ -23,7 +26,7 @@ docker compose restart odoo
 
 ## Dépendances
 
-`fleet`, `maintenance`, `fleet_mission`.
+`fleet`, `maintenance`, `fleet_mission`, `web`.
 
 ## Conception détaillée
 

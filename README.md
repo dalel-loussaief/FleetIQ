@@ -1,17 +1,67 @@
 # FleetIQ
-FleetIQ_bigdata_ERP
+
+FleetIQ — plateforme de gestion de flotte : Odoo 17 (ERP), Kafka, Spark, MongoDB,
+connecteur FastAPI et stack Elastic.
+
+## Démarrage complet (Docker)
+
+```bash
+docker compose up -d
+docker compose ps
+docker compose logs -f odoo
+```
+
+Le service `connector` démarre avec le reste de la stack. Swagger est alors
+disponible sans commande supplémentaire.
+
+| Service | URL |
+|---|---|
+| Odoo | http://localhost:8070 |
+| Swagger (connecteur) | http://localhost:8000/docs |
+| ReDoc | http://localhost:8000/redoc |
+| OpenAPI JSON | http://localhost:8000/openapi.json |
+| Mongo Express | http://localhost:8081 |
+| Traccar | http://localhost:8082 |
+| Kibana | http://localhost:5602 |
+| Elasticsearch | http://localhost:9201 |
+
+Vérification du connecteur :
+
+```bash
+docker compose ps connector
+curl http://localhost:8000/health
+```
 
 ## Modules Odoo
-- `odoo/addons/fleet_mission` : véhicules (référence Big Data), missions, incidents.
-- `odoo/addons/fleet_equipment` : matériel/équipements, consommables, mouvements de stock,
-  journal de synchronisation et tableau de bord. Conception détaillée :
-  `docs/conception_materiel_consommables.md`. Contexte projet : `context.md`.
 
-Dans Odoo, le menu **FleetIQ** regroupe le tableau de bord et toutes les données
-(véhicules, missions, incidents, matériels, consommables, mouvements, synchronisation).
+- `odoo/addons/fleet_mission` : véhicules (référence Big Data), missions, incidents.
+- `odoo/addons/fleet_equipment` : matériel/équipements, consommables, mouvements
+  de stock, facturation des missions, journal de synchronisation et tableau de
+  bord. Conception détaillée : `docs/conception_materiel_consommables.md`.
+  Contexte projet : `context.md`.
+
+Dans Odoo, le menu **FleetIQ** regroupe le tableau de bord, les véhicules, les
+missions, les factures, les incidents, les matériels, les consommables, les
+mouvements et la synchronisation Big Data.
+
+## Facturation et impression
+
+Une mission peut être facturée depuis sa fiche :
+
+1. ouvrir **FleetIQ → Missions → une mission** ;
+2. renseigner le client, la distance et le prix au km dans l'onglet
+   **Facturation** ;
+3. cliquer sur **Facturer & imprimer**.
+
+Le bouton génère une référence `FAC/AAAA/NNNN`, valide la facture et produit un
+PDF A4 avec l'en-tête société, le client, le détail de la mission, la TVA et le
+total TTC. Les factures sont aussi listées dans **FleetIQ → Factures**.
 
 ## Données de démonstration
-Le script `scripts/seed_fleetiq_data.py` est idempotent et fonctionne sur une base vide.
+
+Le script `scripts/seed_fleetiq_data.py` est idempotent et fonctionne sur une
+base vide. Il crée 8 véhicules, 4 clients, 9 missions facturables, 8 matériels,
+5 consommables, 13 mouvements, une intervention et des journaux de synchro.
 
 ```bash
 # Linux / macOS / Git Bash
@@ -21,44 +71,61 @@ docker compose run --rm -T odoo odoo shell -d fleetiq --no-http < scripts/seed_f
 Get-Content -Raw scripts/seed_fleetiq_data.py |
   docker compose run --rm -T odoo odoo shell -d fleetiq --no-http
 ```
-cd C:\Users\LENOVO\Desktop\3emeGL\FleetIQ
-Démarrer l’infrastructure
-bash
-docker compose up -d postgres mongo kafka kafka-init traccar
-docker compose ps
-docker compose logs kafka-init
-Créer la base Odoo fleetiq
 
-À ne faire que si elle n’existe pas :
+## Skills OpenCode
 
-bash
+Les skills projet sont dans `.opencode/skills/` et sont découverts
+automatiquement par OpenCode :
+
+| Skill | Usage |
+|---|---|
+| `frontend-design` | Direction visuelle, hiérarchie, typographie, couleurs, accessibilité |
+| `odoo-ui-design` | Écrans Odoo 17, vues XML, SCSS, dashboards, menus |
+| `qweb-report-design` | Rapports PDF QWeb : factures, bons, documents imprimables |
+
+Invocation explicite dans une conversation : `@frontend-design`,
+`@odoo-ui-design` ou `@qweb-report-design`.
+
+## Créer la base Odoo
+
+À ne faire que si elle n'existe pas :
+
+```bash
 docker compose exec postgres psql -U odoo -d postgres -c "\l"
 docker compose run --rm odoo odoo -d fleetiq -i base,fleet,maintenance --without-demo=all --stop-after-init
 docker compose up -d odoo
-La première commande liste les bases. La deuxième crée fleetiq avec Fleet et Maintenance, et prend quelques minutes.
+```
 
-3. Vérifier la base
-bash
-docker compose exec postgres psql -U odoo -d fleetiq -c "SELECT name, state FROM ir_module_module WHERE name IN ('base','fleet','maintenance');"
-Installer le module fleet_mission
+Vérifier la base :
 
-Après avoir dézippé fleet_mission dans odoo/addons/ :
+```bash
+docker compose exec postgres psql -U odoo -d fleetiq -c \
+  "SELECT name, state FROM ir_module_module WHERE name IN ('base','fleet','maintenance');"
+```
 
-bash
+Installer les modules :
+
+```bash
 docker compose run --rm odoo odoo -d fleetiq -i fleet_mission --stop-after-init
+docker compose run --rm odoo odoo -d fleetiq -i fleet_equipment --stop-after-init
 docker compose restart odoo
-Accéder aux bases de données
-bash
+```
+
+## Commandes utiles
+
+```bash
 docker compose exec postgres psql -U odoo -d fleetiq
 docker compose exec mongo mongosh -u fleetiq -p TON_MOT_DE_PASSE --authenticationDatabase admin
-
-
 docker compose logs odoo --tail 60      # erreurs Odoo
 docker compose ps                       # état des conteneurs
 docker compose restart odoo             # redémarrer Odoo
 docker compose stop                     # tout arrêter (données conservées)
 docker compose up -d                    # tout redémarrer
-Commandes de réinitialisation (à utiliser avec précaution) 
+```
+
+## Réinitialisation (prudence)
+
+```bash
 # Recréer la base Odoo si elle est cassée
 docker compose stop odoo
 docker compose exec postgres psql -U odoo -d postgres -c "DROP DATABASE fleetiq;"
@@ -69,3 +136,4 @@ docker compose up -d odoo
 docker compose down
 docker volume ls
 docker volume rm NOM_DU_VOLUME_MONGO
+```

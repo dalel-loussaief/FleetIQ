@@ -350,6 +350,7 @@
                   class="btn-primary"/>
         </header>
         <sheet>
+          <field name="currency_id" invisible="1"/>
           <group string="Flotte">
             <group>
               <field name="vehicle_total" readonly="1"/>
@@ -368,6 +369,15 @@
             <group>
               <field name="mission_done" readonly="1"/>
               <field name="mission_late" readonly="1"/>
+            </group>
+          </group>
+          <group string="Facturation">
+            <group>
+              <field name="mission_revenue_total" readonly="1"/>
+            </group>
+            <group>
+              <field name="invoice_draft_count" readonly="1"/>
+              <field name="invoice_validated_count" readonly="1"/>
             </group>
           </group>
           <group string="Incidents">
@@ -486,6 +496,94 @@
     </field>
   </record>
 
+  <!-- ========================================== HÉRITAGE MISSION / FACTURE -->
+  <record id="view_mission_form_invoice" model="ir.ui.view">
+    <field name="name">fleet.mission.form.invoice</field>
+    <field name="model">fleet.mission</field>
+    <field name="inherit_id" ref="fleet_mission.view_mission_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//header" position="inside">
+        <button name="action_print_invoice" type="object"
+                string="Facturer &amp; imprimer" class="btn-primary"
+                icon="fa-file-pdf-o"/>
+      </xpath>
+      <xpath expr="//field[@name='incident_ids']" position="before">
+        <notebook>
+          <page string="Facturation">
+            <field name="currency_id" invisible="1"/>
+            <group>
+              <group string="Client">
+                <field name="client_id"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+              </group>
+              <group string="Facture">
+                <field name="invoice_ref"/>
+                <field name="invoice_date"/>
+                <field name="invoice_state"/>
+              </group>
+            </group>
+            <group string="Montants">
+              <group>
+                <field name="distance_km"/>
+                <field name="unit_price"/>
+                <field name="amount_untaxed"/>
+              </group>
+              <group>
+                <field name="tax_rate"/>
+                <field name="amount_tax" readonly="1"/>
+                <field name="amount_total" readonly="1"/>
+              </group>
+            </group>
+          </page>
+          <page string="Consommations">
+            <field name="consumable_move_ids" readonly="1">
+              <tree>
+                <field name="date"/>
+                <field name="consumable_id"/>
+                <field name="move_type"/>
+                <field name="quantity"/>
+                <field name="total_cost"/>
+              </tree>
+            </field>
+          </page>
+        </notebook>
+      </xpath>
+    </field>
+  </record>
+
+  <record id="view_mission_tree_invoice" model="ir.ui.view">
+    <field name="name">fleet.mission.tree.invoice</field>
+    <field name="model">fleet.mission</field>
+    <field name="inherit_id" ref="fleet_mission.view_mission_tree"/>
+    <field name="arch" type="xml">
+      <xpath expr="//field[@name='state']" position="after">
+        <field name="client_id"/>
+        <field name="amount_total" sum="Total TTC"/>
+        <field name="invoice_state" widget="badge"/>
+        <field name="currency_id" invisible="1"/>
+      </xpath>
+    </field>
+  </record>
+
+  <record id="view_mission_invoice_tree" model="ir.ui.view">
+    <field name="name">fleet.mission.invoice.tree</field>
+    <field name="model">fleet.mission</field>
+    <field name="arch" type="xml">
+      <tree create="false">
+        <field name="invoice_ref"/>
+        <field name="invoice_date"/>
+        <field name="client_id"/>
+        <field name="name"/>
+        <field name="vehicle_id"/>
+        <field name="amount_untaxed" sum="Total HT"/>
+        <field name="amount_tax" sum="TVA"/>
+        <field name="amount_total" sum="Total TTC"/>
+        <field name="invoice_state" widget="badge"/>
+        <field name="currency_id" invisible="1"/>
+      </tree>
+    </field>
+  </record>
+
   <!-- ======================================================= ACTIONS -->
   <record id="action_equipment" model="ir.actions.act_window">
     <field name="name">Matériel / équipements</field>
@@ -523,6 +621,15 @@
     <field name="view_mode">tree,form</field>
   </record>
 
+  <record id="action_mission_invoices" model="ir.actions.act_window">
+    <field name="name">Factures de mission</field>
+    <field name="res_model">fleet.mission</field>
+    <field name="view_mode">tree,form</field>
+    <field name="view_id" ref="view_mission_invoice_tree"/>
+    <field name="domain">[("invoice_ref", "!=", False)]</field>
+    <field name="context">{'default_invoice_state': 'draft'}</field>
+  </record>
+
   <record id="action_dashboard" model="ir.actions.act_window">
     <field name="name">Tableau de bord</field>
     <field name="res_model">fleet.dashboard</field>
@@ -556,6 +663,8 @@
             parent="menu_fleetiq_root" action="fleet.fleet_vehicle_action" sequence="10"/>
   <menuitem id="menu_fleetiq_missions" name="Missions"
             parent="menu_fleetiq_root" action="fleet_mission.action_mission" sequence="20"/>
+  <menuitem id="menu_fleetiq_invoices" name="Factures"
+            parent="menu_fleetiq_root" action="action_mission_invoices" sequence="25"/>
   <menuitem id="menu_fleetiq_incidents" name="Incidents"
             parent="menu_fleetiq_root" action="fleet_mission.action_incident" sequence="30"/>
   <menuitem id="menu_fleetiq_equipment" name="Matériels / équipements"

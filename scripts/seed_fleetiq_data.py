@@ -10,6 +10,7 @@ Usage :
     docker compose run --rm -T odoo odoo shell -d fleetiq --no-http < scripts/seed_fleetiq_data.py
 """
 
+import re
 from datetime import datetime, timedelta
 
 now = datetime.now().replace(minute=0, second=0, microsecond=0)
@@ -55,6 +56,27 @@ drivers = [
                    {"name": name, "phone": phone, "is_company": False})
     for name, phone in drivers_data
 ]
+
+# ---------------------------------------------------------------- clients
+clients_data = [
+    ("Société Alpha", "Tunis", "1000", "12 rue du Lac", "TN123456789"),
+    ("Société Beta", "Sfax", "3000", "8 avenue Habib Bourguiba", "TN987654321"),
+    ("Société Gamma", "Sousse", "4000", "25 rue de la Corniche", "TN456789123"),
+    ("Société Delta", "Bizerte", "7000", "3 rue du Port", "TN321654987"),
+]
+clients = {}
+for name, city, zip_code, street, vat in clients_data:
+    clients[name] = find_or_create(
+        "res.partner", [("name", "=", name)],
+        {
+            "name": name,
+            "is_company": True,
+            "street": street,
+            "city": city,
+            "zip": zip_code,
+            "vat": vat,
+        },
+    )
 
 # ---------------------------------------------------------------- véhicules
 vehicles_data = [
@@ -112,6 +134,54 @@ for code, name, ref, origin, dest, start_h, duration, state in missions_data:
         },
     )
     missions[code] = mission
+
+# ---------------------------------------------------------------- facturation
+mission_billing = {
+    "MIS-001": ("Société Alpha", 180.0, 1.250, "validated"),
+    "MIS-002": ("Société Beta", 320.0, 1.100, "draft"),
+    "MIS-003": ("Société Gamma", 95.0, 1.400, "validated"),
+    "MIS-004": ("Société Delta", 65.0, 1.600, "validated"),
+    "MIS-005": ("Société Alpha", 145.0, 1.300, "validated"),
+    "MIS-006": ("Société Beta", 160.0, 1.200, "draft"),
+    "MIS-007": ("Société Gamma", 290.0, 1.150, "draft"),
+    "MIS-008": ("Société Delta", 120.0, 1.350, "validated"),
+    "MIS-009": ("Société Alpha", 350.0, 1.050, "draft"),
+}
+for code, (client_name, distance, unit_price, invoice_state) in mission_billing.items():
+    mission = missions[code]
+    values = {}
+    if not mission.company_id:
+        values["company_id"] = env.company.id
+    if not mission.currency_id:
+        values["currency_id"] = env.company.currency_id.id
+    if not mission.invoice_date:
+        values["invoice_date"] = now.date()
+    if not mission.invoice_state:
+        values["invoice_state"] = "draft"
+    if not mission.client_id:
+        values.update({
+            "client_id": clients[client_name].id,
+            "distance_km": distance,
+            "unit_price": unit_price,
+            "tax_rate": 19.0,
+        })
+    if invoice_state == "validated" and not mission.invoice_ref:
+        values["invoice_ref"] = (
+            env["ir.sequence"].next_by_code("fleet.mission.invoice") or "/")
+        values["invoice_state"] = "validated"
+    if values:
+        mission.write(values)
+
+# Aligne la séquence sur la plus grande référence existante afin qu'une
+# nouvelle facture ne réutilise jamais un numéro déjà présent.
+max_invoice_number = 0
+for ref in env["fleet.mission"].search([("invoice_ref", "!=", False)]).mapped("invoice_ref"):
+    match = re.search(r"(\d+)$", ref or "")
+    if match:
+        max_invoice_number = max(max_invoice_number, int(match.group(1)))
+sequence = env.ref("fleet_equipment.seq_fleet_mission_invoice")
+if max_invoice_number and sequence.number_next_actual <= max_invoice_number:
+    sequence.number_next_actual = max_invoice_number + 1
 
 # ---------------------------------------------------------------- incidents
 incidents_data = [
@@ -312,6 +382,9 @@ print("Dashboard        : véhicules=%s disponibles=%s en_mission=%s immobilisé
          dash.vehicle_on_mission, dash.vehicle_immobilized))
 print("                   missions=%s actives=%s incidents=%s"
       % (dash.mission_total, dash.mission_active, dash.incident_total))
+print("                   CA_facturé=%.2f missions_à_facturer=%s validées=%s"
+      % (dash.mission_revenue_total, dash.invoice_draft_count,
+         dash.invoice_validated_count))
 print("                   matériels=%s stock=%s valeur_achat=%.2f"
       % (dash.equipment_total, dash.equipment_in_stock, dash.equipment_purchase_total))
 print("                   stock_consommables=%.2f coût_30j=%.2f coût_total=%.2f"

@@ -307,6 +307,72 @@ class FleetMissionExtended(models.Model):
     consumable_move_ids = fields.One2many("fleet.consumable.move", "mission_id",
                                           string="Consommations de la mission")
 
+    # ------------------------------------------------------------- facturation
+    client_id = fields.Many2one("res.partner", string="Client")
+    company_id = fields.Many2one("res.company", string="Société",
+                                 default=lambda self: self.env.company)
+    currency_id = fields.Many2one("res.currency", string="Devise",
+                                  default=lambda self: self.env.company.currency_id)
+    invoice_ref = fields.Char(string="N° facture", copy=False)
+    invoice_date = fields.Date(string="Date facture",
+                               default=fields.Date.context_today)
+    invoice_state = fields.Selection([
+        ("draft", "Brouillon"),
+        ("validated", "Validée"),
+    ], string="État facture", default="draft", required=True)
+    distance_km = fields.Float(string="Distance (km)", digits=(16, 2))
+    unit_price = fields.Monetary(string="Prix au km", currency_field="currency_id")
+    amount_untaxed = fields.Monetary(string="Montant HT", currency_field="currency_id",
+                                     compute="_compute_amount_untaxed",
+                                     store=True, readonly=False)
+    tax_rate = fields.Float(string="TVA (%)", default=19.0)
+    amount_tax = fields.Monetary(string="TVA", currency_field="currency_id",
+                                 compute="_compute_amount_tax_total", store=True)
+    amount_total = fields.Monetary(string="Total TTC", currency_field="currency_id",
+                                   compute="_compute_amount_tax_total", store=True)
+
+    _sql_constraints = [
+        ("mission_invoice_ref_unique", "unique(invoice_ref)",
+         "La référence de facture doit être unique."),
+    ]
+
+    @api.depends("distance_km", "unit_price")
+    def _compute_amount_untaxed(self):
+        for mission in self:
+            if mission.distance_km and mission.unit_price:
+                mission.amount_untaxed = mission.distance_km * mission.unit_price
+            else:
+                mission.amount_untaxed = mission.amount_untaxed or 0.0
+
+    @api.depends("amount_untaxed", "tax_rate")
+    def _compute_amount_tax_total(self):
+        for mission in self:
+            mission.amount_tax = mission.amount_untaxed * (mission.tax_rate or 0.0) / 100.0
+            mission.amount_total = mission.amount_untaxed + mission.amount_tax
+
+    def action_generate_invoice(self):
+        """Attribue une référence et valide la facture de la mission."""
+        today = fields.Date.context_today(self)
+        for mission in self:
+            values = {}
+            if not mission.invoice_ref:
+                values["invoice_ref"] = (
+                    self.env["ir.sequence"].next_by_code("fleet.mission.invoice")
+                    or "/")
+            if not mission.invoice_date:
+                values["invoice_date"] = today
+            if mission.invoice_state != "validated":
+                values["invoice_state"] = "validated"
+            if values:
+                mission.write(values)
+        return True
+
+    def action_print_invoice(self):
+        """Génère la référence si besoin puis lance l'impression PDF."""
+        self.action_generate_invoice()
+        report = self.env.ref("fleet_equipment.action_report_mission_invoice")
+        return report.report_action(self)
+
     def _vehicles_to_recompute(self):
         return self.mapped("vehicle_id")
 
@@ -337,6 +403,8 @@ class FleetDashboard(models.Model):
     _rec_name = "name"
 
     name = fields.Char(string="Nom", default="Tableau de bord FleetIQ", required=True)
+    currency_id = fields.Many2one("res.currency", string="Devise",
+                                  default=lambda self: self.env.company.currency_id)
     vehicle_total = fields.Integer(string="Véhicules", compute="_compute_kpis")
     vehicle_available = fields.Integer(string="Disponibles", compute="_compute_kpis")
     vehicle_on_mission = fields.Integer(string="En mission", compute="_compute_kpis")
@@ -345,6 +413,13 @@ class FleetDashboard(models.Model):
     mission_active = fields.Integer(string="Missions en cours", compute="_compute_kpis")
     mission_done = fields.Integer(string="Missions terminées", compute="_compute_kpis")
     mission_late = fields.Integer(string="Missions en retard", compute="_compute_kpis")
+    mission_revenue_total = fields.Monetary(string="CA missions facturé",
+                                            currency_field="currency_id",
+                                            compute="_compute_kpis")
+    invoice_draft_count = fields.Integer(string="Missions à facturer",
+                                         compute="_compute_kpis")
+    invoice_validated_count = fields.Integer(string="Factures validées",
+                                             compute="_compute_kpis")
     incident_total = fields.Integer(string="Incidents", compute="_compute_kpis")
     equipment_total = fields.Integer(string="Matériels", compute="_compute_kpis")
     equipment_installed = fields.Integer(string="Matériels installés", compute="_compute_kpis")
@@ -395,6 +470,12 @@ class FleetDashboard(models.Model):
                 [("state", "in", ["ongoing", "late"])])
             rec.mission_done = Mission.search_count([("state", "=", "done")])
             rec.mission_late = Mission.search_count([("state", "=", "late")])
+            rec.mission_revenue_total = sum(
+                Mission.search([("invoice_state", "=", "validated")]).mapped("amount_total"))
+            rec.invoice_draft_count = Mission.search_count(
+                [("invoice_state", "=", "draft")])
+            rec.invoice_validated_count = Mission.search_count(
+                [("invoice_state", "=", "validated")])
             rec.incident_total = Incident.search_count([])
             rec.equipment_total = Equipment.search_count([])
             rec.equipment_installed = Equipment.search_count([("state", "=", "installed")])

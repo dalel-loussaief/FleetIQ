@@ -1,0 +1,11 @@
+<odoo>
+  <data noupdate="1">
+    <record id="seq_fleet_mission_invoice" model="ir.sequence">
+      <field name="name">Facture de mission</field>
+      <field name="code">fleet.mission.invoice</field>
+      <field name="prefix">FAC/%(year)s/</field>
+      <field name="padding">4</field>
+      <field name="company_id" eval="False"/>
+    </record>
+  </data>
+</odoo>

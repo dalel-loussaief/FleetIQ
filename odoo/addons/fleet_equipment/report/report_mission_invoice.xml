@@ -1,0 +1,184 @@
+<odoo>
+  <!-- ============================================================ PAPERFORMAT -->
+  <record id="paperformat_fleetiq_a4" model="report.paperformat">
+    <field name="name">FleetIQ A4</field>
+    <field name="default" eval="False"/>
+    <field name="format">A4</field>
+    <field name="orientation">Portrait</field>
+    <field name="margin_top">22</field>
+    <field name="margin_bottom">18</field>
+    <field name="margin_left">15</field>
+    <field name="margin_right">15</field>
+    <field name="header_line" eval="False"/>
+    <field name="header_spacing">10</field>
+    <field name="dpi">90</field>
+  </record>
+
+  <!-- ========================================================== RAPPORT PDF -->
+  <record id="action_report_mission_invoice" model="ir.actions.report">
+    <field name="name">Facture de mission</field>
+    <field name="model">fleet.mission</field>
+    <field name="report_type">qweb-pdf</field>
+    <field name="report_name">fleet_equipment.report_mission_invoice</field>
+    <field name="report_file">fleet_equipment.report_mission_invoice</field>
+    <field name="print_report_name">'Facture-%s' % (object.invoice_ref or object.name)</field>
+    <field name="binding_model_id" ref="fleet_mission.model_fleet_mission"/>
+    <field name="binding_type">report</field>
+    <field name="paperformat_id" ref="paperformat_fleetiq_a4"/>
+  </record>
+
+  <template id="report_mission_invoice">
+    <t t-call="web.html_container">
+      <t t-foreach="docs" t-as="doc">
+        <t t-set="currency" t-value="doc.currency_id or doc.company_id.currency_id"/>
+        <t t-call="web.external_layout">
+          <div class="page o_fleetiq_invoice">
+            <!-- En-tête document -->
+            <div class="row align-items-start mb-4">
+              <div class="col-7">
+                <h2 class="mt-0 mb-1" style="font-weight:700; letter-spacing:1.5px;">FACTURE</h2>
+                <div class="text-muted">
+                  <span t-if="doc.invoice_ref">N° <span t-field="doc.invoice_ref"/></span>
+                  <span t-else="">N° BROUILLON</span>
+                </div>
+                <div>Date : <span t-field="doc.invoice_date"/></div>
+                <div t-if="doc.invoice_state == 'validated'">
+                  <span class="badge badge-success">Validée</span>
+                </div>
+                <div t-else="">
+                  <span class="badge badge-warning">Brouillon</span>
+                </div>
+              </div>
+              <div class="col-5">
+                <div class="p-3" style="border:1px solid #d1d5db; border-radius:6px;">
+                  <div class="text-muted small text-uppercase">Facturé à</div>
+                  <div t-if="doc.client_id">
+                    <strong t-field="doc.client_id.name"/><br/>
+                    <span t-if="doc.client_id.street" t-field="doc.client_id.street"/><br t-if="doc.client_id.street"/>
+                    <span t-if="doc.client_id.zip" t-field="doc.client_id.zip"/> <span t-if="doc.client_id.city" t-field="doc.client_id.city"/><br t-if="doc.client_id.city"/>
+                    <span t-if="doc.client_id.vat">TVA : <span t-field="doc.client_id.vat"/></span>
+                  </div>
+                  <div t-else="" class="text-muted">Client non renseigné</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Détails mission -->
+            <div class="row mb-4">
+              <div class="col-7">
+                <div class="text-muted small text-uppercase mb-1">Détails de la mission</div>
+                <table class="table table-sm table-borderless mb-0">
+                  <tr>
+                    <td class="text-muted" style="width:35%;">Référence</td>
+                    <td><strong t-field="doc.name"/></td>
+                  </tr>
+                  <tr>
+                    <td class="text-muted">Trajet</td>
+                    <td><span t-field="doc.origin"/> → <span t-field="doc.destination"/></td>
+                  </tr>
+                  <tr>
+                    <td class="text-muted">Véhicule</td>
+                    <td>
+                      <span t-field="doc.vehicle_id.name"/>
+                      <span t-if="doc.vehicle_id.license_plate"> (<span t-field="doc.vehicle_id.license_plate"/>)</span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="text-muted">Conducteur</td>
+                    <td><span t-field="doc.driver_id.name"/></td>
+                  </tr>
+                  <tr>
+                    <td class="text-muted">Période</td>
+                    <td>
+                      <span t-field="doc.planned_start"/>
+                      <span t-if="doc.planned_end"> → <span t-field="doc.planned_end"/></span>
+                    </td>
+                  </tr>
+                </table>
+              </div>
+              <div class="col-5">
+                <div class="text-muted small text-uppercase mb-1">Conditions</div>
+                <p class="mb-1">Paiement : 30 jours date de facture.</p>
+                <p class="mb-1">Devise : <span t-field="currency.name"/></p>
+                <p class="mb-1" t-if="doc.company_id.vat">TVA société : <span t-field="doc.company_id.vat"/></p>
+              </div>
+            </div>
+
+            <!-- Ligne de facturation -->
+            <table class="table table-sm mb-4">
+              <thead style="background-color:#111827; color:#ffffff;">
+                <tr>
+                  <th style="width:52%;">Description</th>
+                  <th class="text-end">Distance</th>
+                  <th class="text-end">Prix / km</th>
+                  <th class="text-end">Montant HT</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <strong>Prestation de transport</strong><br/>
+                    <span class="text-muted">
+                      Mission <span t-field="doc.name"/> —
+                      <span t-field="doc.origin"/> → <span t-field="doc.destination"/>
+                    </span>
+                  </td>
+                  <td class="text-end"><span t-field="doc.distance_km"/> km</td>
+                  <td class="text-end">
+                    <span t-field="doc.unit_price"
+                          t-options='{"widget": "monetary", "display_currency": currency}'/>
+                  </td>
+                  <td class="text-end">
+                    <span t-field="doc.amount_untaxed"
+                          t-options='{"widget": "monetary", "display_currency": currency}'/>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <!-- Totaux -->
+            <div class="row">
+              <div class="col-7">
+                <p class="small text-muted mb-1">Merci de votre confiance.</p>
+                <p class="small text-muted mb-0">
+                  Document généré par FleetIQ à partir des données métier Odoo.
+                </p>
+              </div>
+              <div class="col-5">
+                <table class="table table-sm mb-0">
+                  <tr>
+                    <td>Total HT</td>
+                    <td class="text-end">
+                      <span t-field="doc.amount_untaxed"
+                            t-options='{"widget": "monetary", "display_currency": currency}'/>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>TVA <span t-field="doc.tax_rate"/> %</td>
+                    <td class="text-end">
+                      <span t-field="doc.amount_tax"
+                            t-options='{"widget": "monetary", "display_currency": currency}'/>
+                    </td>
+                  </tr>
+                  <tr style="border-top:2px solid #111827; font-size:1.1em;">
+                    <td><strong>Total TTC</strong></td>
+                    <td class="text-end">
+                      <strong>
+                        <span t-field="doc.amount_total"
+                              t-options='{"widget": "monetary", "display_currency": currency}'/>
+                      </strong>
+                    </td>
+                  </tr>
+                </table>
+              </div>
+            </div>
+
+            <div t-if="doc.invoice_state == 'draft'" class="alert alert-warning mt-4">
+              <strong>Brouillon</strong> — cette facture n'est pas encore validée.
+            </div>
+          </div>
+        </t>
+      </t>
+    </t>
+  </template>
+</odoo>
