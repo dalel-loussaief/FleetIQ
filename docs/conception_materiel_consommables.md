@@ -180,23 +180,33 @@ Légende : **O** = obligatoire, **D** = défaut, **M2O** = Many2one, **O2M** = O
 |---|---|---|---|
 | `consumable_move_ids` | Consommations de la mission | O2M `fleet.consumable.move` | Alimente le coût par mission |
 
-### 3.10 `fleet.dashboard` (TransientModel) — indicateurs
+### 3.10 `fleet.dashboard` (Model, fiche unique) — indicateurs
+
+Une fiche unique `fleet_dashboard_main` est créée par les données du module ; le bouton **Rafraîchir les indicateurs** force le recalcul.
 
 | Champ technique | Libellé | Source |
 |---|---|---|
+| `name` | Nom de la fiche | `Tableau de bord FleetIQ` |
 | `vehicle_total` | Véhicules | `fleet.vehicle` |
 | `vehicle_available` | Disponibles | `operational_state = available` |
 | `vehicle_on_mission` | En mission | `operational_state = on_mission` |
 | `vehicle_immobilized` | Immobilisés | `operational_state = immobilized` |
+| `mission_total` | Missions (total) | `fleet.mission` |
 | `mission_active` | Missions en cours | `state in (ongoing, late)` |
 | `mission_done` | Missions terminées | `state = done` |
 | `mission_late` | Missions en retard | `state = late` |
+| `incident_total` | Incidents | `fleet.incident` |
 | `equipment_total` | Matériels | `fleet.equipment` |
 | `equipment_installed` | Matériels installés | `state = installed` |
 | `equipment_in_stock` | Matériels en stock | `state = stock` |
+| `equipment_purchase_total` | Valeur d'achat matériel | `Σ purchase_cost` |
 | `consumable_low_stock_count` | Articles sous le seuil | `stock_qty < min_stock` |
+| `consumable_stock_value` | Valeur du stock | `Σ stock_qty × unit_cost` |
 | `consumable_month_cost` | Coût consommables (30 j) | `Σ total_cost` des sorties |
+| `consumable_cost_total` | Coût consommables (total) | `Σ total_cost` de toutes les sorties |
 | `sync_pending_count` | Échanges en attente | `status = pending` |
+| `sync_sent_count` | Échanges envoyés | `status = sent` |
+| `sync_ack_count` | Échanges confirmés | `status = ack` |
 | `sync_error_count` | Échanges en erreur | `status = error` |
 
 > Les compteurs **Big Data** (événements reçus/traités/rejetés, débit, latence, volume) restent servis par le connecteur MongoDB : ils ne sont pas dupliqués dans PostgreSQL.
@@ -317,6 +327,21 @@ docker compose exec postgres psql -U odoo -d fleetiq -c \
   "SELECT model,name FROM ir_model WHERE model LIKE 'fleet.%' ORDER BY model;"
 ```
 
+### 9.1 Données de démonstration
+
+Le script `scripts/seed_fleetiq_data.py` crée un jeu de données complet et idempotent : 8 véhicules (`VEH-001` à `VEH-008`), 6 conducteurs, 9 missions, 3 incidents, 8 matériels, 5 consommables, 13 mouvements, 1 intervention et 5 journaux de synchronisation.
+
+```bash
+# Linux / macOS / Git Bash
+docker compose run --rm -T odoo odoo shell -d fleetiq --no-http < scripts/seed_fleetiq_data.py
+
+# Windows PowerShell
+Get-Content -Raw scripts/seed_fleetiq_data.py |
+  docker compose run --rm -T odoo odoo shell -d fleetiq --no-http
+```
+
+Le menu racine **FleetIQ** regroupe ensuite : Tableau de bord, Véhicules, Missions, Incidents, Matériels, Consommables, Mouvements et Synchronisation Big Data.
+
 ---
 
 ## 10. Validation effectuée (2026-12-04)
@@ -335,6 +360,20 @@ Le module a été installé et mis à jour sur la base `fleetiq` (Odoo 17 en Doc
 
 Les contraintes d'unicité (`ref`, `event_id`) et la validation `quantity > 0` sont déclarées au niveau Odoo/SQL.
 
+### 10.1 Données réelles chargées
+
+Le script de démonstration a ensuite été exécuté et **commité** sur la base `fleetiq`. Indicateurs obtenus :
+
+| Indicateur | Valeur |
+|---|---|
+| Véhicules | 8 (6 disponibles, 2 en mission) |
+| Missions | 9 (3 actives) |
+| Incidents | 3 |
+| Matériels | 8 (3 en stock, valeur d'achat 2 585,00) |
+| Consommables | 5 (valeur du stock 5 092,75) |
+| Mouvements | 13 (coût consommables 792,25) |
+| Journal de synchronisation | 5 (1 pending, 1 sent, 2 ack, 1 error) |
+
 ## 11. Fichiers produits
 
 - `odoo/addons/fleet_equipment/__manifest__.py`
@@ -343,4 +382,6 @@ Les contraintes d'unicité (`ref`, `event_id`) et la validation `quantity > 0` s
 - `odoo/addons/fleet_equipment/models/models.py`
 - `odoo/addons/fleet_equipment/views/views.xml`
 - `odoo/addons/fleet_equipment/security/ir.model.access.csv`
+- `odoo/addons/fleet_equipment/data/dashboard_data.xml`
 - `odoo/addons/fleet_equipment/README.md`
+- `scripts/seed_fleetiq_data.py` (données de démonstration)

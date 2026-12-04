@@ -6,6 +6,21 @@ FleetIQ_bigdata_ERP
 - `odoo/addons/fleet_equipment` : matériel/équipements, consommables, mouvements de stock,
   journal de synchronisation et tableau de bord. Conception détaillée :
   `docs/conception_materiel_consommables.md`. Contexte projet : `context.md`.
+
+Dans Odoo, le menu **FleetIQ** regroupe le tableau de bord et toutes les données
+(véhicules, missions, incidents, matériels, consommables, mouvements, synchronisation).
+
+## Données de démonstration
+Le script `scripts/seed_fleetiq_data.py` est idempotent et fonctionne sur une base vide.
+
+```bash
+# Linux / macOS / Git Bash
+docker compose run --rm -T odoo odoo shell -d fleetiq --no-http < scripts/seed_fleetiq_data.py
+
+# Windows PowerShell
+Get-Content -Raw scripts/seed_fleetiq_data.py |
+  docker compose run --rm -T odoo odoo shell -d fleetiq --no-http
+```
 cd C:\Users\LENOVO\Desktop\3emeGL\FleetIQ
 Démarrer l’infrastructure
 bash

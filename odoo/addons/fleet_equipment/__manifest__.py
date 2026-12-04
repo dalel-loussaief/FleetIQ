@@ -15,6 +15,7 @@ GPS brutes restent dans MongoDB, les références VEH-/EQ-/CONS- restent cohére
     "depends": ["fleet", "maintenance", "fleet_mission"],
     "data": [
         "security/ir.model.access.csv",
+        "data/dashboard_data.xml",
         "views/views.xml",
     ],
     "installable": True,

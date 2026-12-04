@@ -124,7 +124,9 @@ Following the user's request, a new modular addon was designed and implemented f
 - Detailed field design: [`docs/conception_materiel_consommables.md`](docs/conception_materiel_consommables.md)
 - New models: `fleet.equipment.category`, `fleet.equipment`, `fleet.equipment.assignment`, `fleet.consumable`, `fleet.consumable.move`, `fleet.sync.log`, `fleet.dashboard` (TransientModel).
 - Extended models: `fleet.vehicle`, `fleet.mission`, `maintenance.request`.
-- Big Data extension points are documented but not yet enabled (no new Kafka topics/collections created in this step).
+- A root **FleetIQ** menu consolidates the dashboard and all fleet data (vehicles, missions, incidents, equipment, consumables, moves, sync).
+- Demo data (8 vehicles, 9 missions, 8 equipment, 5 consumables, 13 moves, sync logs) was loaded into the `fleetiq` database via `scripts/seed_fleetiq_data.py`; dashboard indicators are now non-zero.
+- Big Data extension points are documented but not yet enabled (no new Kafka topics/collections created in this step). MongoDB was empty at the time of seeding, so Big Data KPIs are not yet displayed in Odoo.
 
 ---
 

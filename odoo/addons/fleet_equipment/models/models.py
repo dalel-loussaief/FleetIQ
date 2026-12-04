@@ -331,31 +331,43 @@ class FleetMissionExtended(models.Model):
 
 
 # ------------------------------------------------------------ tableau de bord
-class FleetDashboard(models.TransientModel):
+class FleetDashboard(models.Model):
     _name = "fleet.dashboard"
     _description = "Tableau de bord FleetIQ (indicateurs descriptifs)"
-    _rec_name = "id"
+    _rec_name = "name"
 
+    name = fields.Char(string="Nom", default="Tableau de bord FleetIQ", required=True)
     vehicle_total = fields.Integer(string="Véhicules", compute="_compute_kpis")
     vehicle_available = fields.Integer(string="Disponibles", compute="_compute_kpis")
     vehicle_on_mission = fields.Integer(string="En mission", compute="_compute_kpis")
     vehicle_immobilized = fields.Integer(string="Immobilisés", compute="_compute_kpis")
+    mission_total = fields.Integer(string="Missions (total)", compute="_compute_kpis")
     mission_active = fields.Integer(string="Missions en cours", compute="_compute_kpis")
     mission_done = fields.Integer(string="Missions terminées", compute="_compute_kpis")
     mission_late = fields.Integer(string="Missions en retard", compute="_compute_kpis")
+    incident_total = fields.Integer(string="Incidents", compute="_compute_kpis")
     equipment_total = fields.Integer(string="Matériels", compute="_compute_kpis")
     equipment_installed = fields.Integer(string="Matériels installés", compute="_compute_kpis")
     equipment_in_stock = fields.Integer(string="Matériels en stock", compute="_compute_kpis")
+    equipment_purchase_total = fields.Float(string="Valeur d'achat matériel",
+                                            digits=(16, 2), compute="_compute_kpis")
     consumable_low_stock_count = fields.Integer(string="Articles sous le seuil",
                                                 compute="_compute_kpis")
+    consumable_stock_value = fields.Float(string="Valeur du stock", digits=(16, 2),
+                                          compute="_compute_kpis")
     consumable_month_cost = fields.Float(string="Coût consommables (30 j)", digits=(16, 2),
                                          compute="_compute_kpis")
+    consumable_cost_total = fields.Float(string="Coût consommables (total)",
+                                         digits=(16, 2), compute="_compute_kpis")
     sync_pending_count = fields.Integer(string="Échanges en attente", compute="_compute_kpis")
+    sync_sent_count = fields.Integer(string="Échanges envoyés", compute="_compute_kpis")
+    sync_ack_count = fields.Integer(string="Échanges confirmés", compute="_compute_kpis")
     sync_error_count = fields.Integer(string="Échanges en erreur", compute="_compute_kpis")
 
     def _compute_kpis(self):
         Vehicle = self.env["fleet.vehicle"]
         Mission = self.env["fleet.mission"]
+        Incident = self.env["fleet.incident"]
         Equipment = self.env["fleet.equipment"]
         Consumable = self.env["fleet.consumable"]
         Move = self.env["fleet.consumable.move"]
@@ -366,6 +378,9 @@ class FleetDashboard(models.TransientModel):
             ("move_type", "=", "out"),
             ("date", ">=", fields.Datetime.to_string(since)),
         ])
+        all_out_moves = Move.search([("move_type", "=", "out")])
+        equipment = Equipment.search([])
+        consumables = Consumable.search([("active", "=", True)])
 
         for rec in self:
             rec.vehicle_total = Vehicle.search_count([])
@@ -375,16 +390,34 @@ class FleetDashboard(models.TransientModel):
                 [("operational_state", "=", "on_mission")])
             rec.vehicle_immobilized = Vehicle.search_count(
                 [("operational_state", "=", "immobilized")])
+            rec.mission_total = Mission.search_count([])
             rec.mission_active = Mission.search_count(
                 [("state", "in", ["ongoing", "late"])])
             rec.mission_done = Mission.search_count([("state", "=", "done")])
             rec.mission_late = Mission.search_count([("state", "=", "late")])
+            rec.incident_total = Incident.search_count([])
             rec.equipment_total = Equipment.search_count([])
             rec.equipment_installed = Equipment.search_count([("state", "=", "installed")])
             rec.equipment_in_stock = Equipment.search_count([("state", "=", "stock")])
+            rec.equipment_purchase_total = sum(equipment.mapped("purchase_cost"))
             rec.consumable_low_stock_count = sum(
-                1 for item in Consumable.search([("active", "=", True)])
-                if item.stock_qty < item.min_stock)
+                1 for item in consumables if item.stock_qty < item.min_stock)
+            rec.consumable_stock_value = sum(
+                item.stock_qty * item.unit_cost for item in consumables)
             rec.consumable_month_cost = sum(month_moves.mapped("total_cost"))
+            rec.consumable_cost_total = sum(all_out_moves.mapped("total_cost"))
             rec.sync_pending_count = Sync.search_count([("status", "=", "pending")])
+            rec.sync_sent_count = Sync.search_count([("status", "=", "sent")])
+            rec.sync_ack_count = Sync.search_count([("status", "=", "ack")])
             rec.sync_error_count = Sync.search_count([("status", "=", "error")])
+
+    def action_refresh(self):
+        """Force le recalcul des indicateurs et rouvre la fiche."""
+        self.invalidate_recordset()
+        return {
+            "type": "ir.actions.act_window",
+            "res_model": "fleet.dashboard",
+            "res_id": self.id,
+            "view_mode": "form",
+            "target": "current",
+        }

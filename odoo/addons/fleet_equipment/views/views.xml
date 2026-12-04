@@ -345,6 +345,10 @@
     <field name="model">fleet.dashboard</field>
     <field name="arch" type="xml">
       <form create="false" edit="false" delete="false">
+        <header>
+          <button name="action_refresh" type="object" string="Rafraîchir les indicateurs"
+                  class="btn-primary"/>
+        </header>
         <sheet>
           <group string="Flotte">
             <group>
@@ -358,11 +362,17 @@
           </group>
           <group string="Missions">
             <group>
+              <field name="mission_total" readonly="1"/>
               <field name="mission_active" readonly="1"/>
-              <field name="mission_done" readonly="1"/>
             </group>
             <group>
+              <field name="mission_done" readonly="1"/>
               <field name="mission_late" readonly="1"/>
+            </group>
+          </group>
+          <group string="Incidents">
+            <group>
+              <field name="incident_total" readonly="1"/>
             </group>
           </group>
           <group string="Matériel &amp; consommables">
@@ -370,17 +380,22 @@
               <field name="equipment_total" readonly="1"/>
               <field name="equipment_installed" readonly="1"/>
               <field name="equipment_in_stock" readonly="1"/>
+              <field name="equipment_purchase_total" readonly="1"/>
             </group>
             <group>
               <field name="consumable_low_stock_count" readonly="1"/>
+              <field name="consumable_stock_value" readonly="1"/>
               <field name="consumable_month_cost" readonly="1"/>
+              <field name="consumable_cost_total" readonly="1"/>
             </group>
           </group>
           <group string="Synchronisation Big Data">
             <group>
               <field name="sync_pending_count" readonly="1"/>
+              <field name="sync_sent_count" readonly="1"/>
             </group>
             <group>
+              <field name="sync_ack_count" readonly="1"/>
               <field name="sync_error_count" readonly="1"/>
             </group>
           </group>
@@ -512,6 +527,7 @@
     <field name="name">Tableau de bord</field>
     <field name="res_model">fleet.dashboard</field>
     <field name="view_mode">form</field>
+    <field name="res_id" ref="fleet_dashboard_main"/>
     <field name="target">current</field>
   </record>
 
@@ -531,4 +547,23 @@
             parent="menu_equipment_root" action="action_sync_log" sequence="60"/>
   <menuitem id="menu_dashboard" name="Tableau de bord"
             parent="menu_equipment_root" action="action_dashboard" sequence="70"/>
+
+  <!-- Point d'entrée unique FleetIQ : vue consolidée des données ERP -->
+  <menuitem id="menu_fleetiq_root" name="FleetIQ" sequence="1"/>
+  <menuitem id="menu_fleetiq_dashboard" name="Tableau de bord"
+            parent="menu_fleetiq_root" action="action_dashboard" sequence="1"/>
+  <menuitem id="menu_fleetiq_vehicles" name="Véhicules"
+            parent="menu_fleetiq_root" action="fleet.fleet_vehicle_action" sequence="10"/>
+  <menuitem id="menu_fleetiq_missions" name="Missions"
+            parent="menu_fleetiq_root" action="fleet_mission.action_mission" sequence="20"/>
+  <menuitem id="menu_fleetiq_incidents" name="Incidents"
+            parent="menu_fleetiq_root" action="fleet_mission.action_incident" sequence="30"/>
+  <menuitem id="menu_fleetiq_equipment" name="Matériels / équipements"
+            parent="menu_fleetiq_root" action="action_equipment" sequence="40"/>
+  <menuitem id="menu_fleetiq_consumables" name="Consommables"
+            parent="menu_fleetiq_root" action="action_consumable" sequence="50"/>
+  <menuitem id="menu_fleetiq_moves" name="Mouvements"
+            parent="menu_fleetiq_root" action="action_consumable_move" sequence="60"/>
+  <menuitem id="menu_fleetiq_sync" name="Synchronisation Big Data"
+            parent="menu_fleetiq_root" action="action_sync_log" sequence="70"/>
 </odoo>

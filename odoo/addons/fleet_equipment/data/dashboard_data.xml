@@ -1,0 +1,5 @@
+<odoo>
+  <record id="fleet_dashboard_main" model="fleet.dashboard">
+    <field name="name">Tableau de bord FleetIQ</field>
+  </record>
+</odoo>
