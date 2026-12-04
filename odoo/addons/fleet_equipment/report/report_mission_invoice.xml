@@ -31,104 +31,367 @@
     <t t-call="web.html_container">
       <t t-foreach="docs" t-as="doc">
         <t t-set="currency" t-value="doc.currency_id or doc.company_id.currency_id"/>
+        <t t-set="company" t-value="doc.company_id"/>
+        <t t-set="o" t-value="doc"/>
         <t t-call="web.external_layout">
           <div class="page o_fleetiq_invoice">
-            <!-- En-tête document -->
-            <div class="row align-items-start mb-4">
-              <div class="col-7">
-                <h2 class="mt-0 mb-1" style="font-weight:700; letter-spacing:1.5px;">FACTURE</h2>
-                <div class="text-muted">
-                  <span t-if="doc.invoice_ref">N° <span t-field="doc.invoice_ref"/></span>
-                  <span t-else="">N° BROUILLON</span>
-                </div>
-                <div>Date : <span t-field="doc.invoice_date"/></div>
-                <div t-if="doc.invoice_state == 'validated'">
-                  <span class="badge badge-success">Validée</span>
-                </div>
-                <div t-else="">
-                  <span class="badge badge-warning">Brouillon</span>
-                </div>
-              </div>
-              <div class="col-5">
-                <div class="p-3" style="border:1px solid #d1d5db; border-radius:6px;">
-                  <div class="text-muted small text-uppercase">Facturé à</div>
-                  <div t-if="doc.client_id">
-                    <strong t-field="doc.client_id.name"/><br/>
-                    <span t-if="doc.client_id.street" t-field="doc.client_id.street"/><br t-if="doc.client_id.street"/>
-                    <span t-if="doc.client_id.zip" t-field="doc.client_id.zip"/> <span t-if="doc.client_id.city" t-field="doc.client_id.city"/><br t-if="doc.client_id.city"/>
-                    <span t-if="doc.client_id.vat">TVA : <span t-field="doc.client_id.vat"/></span>
-                  </div>
-                  <div t-else="" class="text-muted">Client non renseigné</div>
-                </div>
-              </div>
-            </div>
+            <style>
+              .o_fleetiq_invoice {
+                font-family: Arial, Helvetica, sans-serif;
+                color: #1f2937;
+                font-size: 12px;
+                line-height: 1.45;
+              }
+              .o_fleetiq_invoice .o_inv_top {
+                width: 100%;
+                border-collapse: collapse;
+                margin-bottom: 14px;
+              }
+              .o_fleetiq_invoice .o_inv_title {
+                font-size: 30px;
+                font-weight: 700;
+                letter-spacing: 3px;
+                color: #0f172a;
+                line-height: 1;
+                margin: 0;
+              }
+              .o_fleetiq_invoice .o_inv_tagline {
+                color: #6b7280;
+                font-size: 10px;
+                letter-spacing: 1px;
+                text-transform: uppercase;
+                margin-top: 5px;
+              }
+              .o_fleetiq_invoice .o_inv_ref {
+                margin-top: 7px;
+                font-size: 13px;
+                font-weight: 700;
+                color: #1d4ed8;
+              }
+              .o_fleetiq_invoice .o_inv_rule {
+                height: 4px;
+                width: 92px;
+                background: #1d4ed8;
+                margin-top: 10px;
+              }
+              .o_fleetiq_invoice .o_inv_badge {
+                display: inline-block;
+                padding: 4px 10px;
+                border-radius: 12px;
+                font-size: 9px;
+                font-weight: 700;
+                letter-spacing: 0.6px;
+                text-transform: uppercase;
+              }
+              .o_fleetiq_invoice .o_inv_badge.ok {
+                background: #d1fae5;
+                color: #047857;
+              }
+              .o_fleetiq_invoice .o_inv_badge.draft {
+                background: #fef3c7;
+                color: #b45309;
+              }
+              .o_fleetiq_invoice .o_inv_meta {
+                width: 100%;
+                border-collapse: collapse;
+                background: #f8fafc;
+                border: 1px solid #e5e7eb;
+                margin-bottom: 20px;
+              }
+              .o_fleetiq_invoice .o_inv_meta td {
+                width: 25%;
+                padding: 7px 10px;
+                vertical-align: top;
+                border-right: 1px solid #e5e7eb;
+              }
+              .o_fleetiq_invoice .o_inv_meta td:last-child {
+                border-right: 0;
+              }
+              .o_fleetiq_invoice .o_inv_meta .label {
+                color: #6b7280;
+                font-size: 9px;
+                text-transform: uppercase;
+                letter-spacing: 0.6px;
+                margin-bottom: 3px;
+              }
+              .o_fleetiq_invoice .o_inv_meta .value {
+                color: #0f172a;
+                font-weight: 700;
+                font-size: 12px;
+              }
+              .o_fleetiq_invoice .o_inv_meta .value.amount {
+                color: #1d4ed8;
+                font-size: 14px;
+              }
+              .o_fleetiq_invoice .o_inv_parties {
+                width: 100%;
+                border-collapse: collapse;
+                margin-bottom: 20px;
+              }
+              .o_fleetiq_invoice .o_inv_parties > tbody > tr > td {
+                width: 50%;
+                vertical-align: top;
+                padding: 0 14px 0 0;
+              }
+              .o_fleetiq_invoice .o_inv_parties > tbody > tr > td + td {
+                padding: 0 0 0 14px;
+              }
+              .o_fleetiq_invoice .o_inv_label {
+                color: #1d4ed8;
+                font-size: 9px;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 1px;
+                margin-bottom: 6px;
+              }
+              .o_fleetiq_invoice .o_inv_client_name {
+                font-size: 15px;
+                font-weight: 700;
+                color: #0f172a;
+                margin-bottom: 3px;
+              }
+              .o_fleetiq_invoice .o_inv_muted {
+                color: #6b7280;
+              }
+              .o_fleetiq_invoice .o_inv_details {
+                width: 100%;
+                border-collapse: collapse;
+              }
+              .o_fleetiq_invoice .o_inv_details td {
+                padding: 3px 0;
+                vertical-align: top;
+              }
+              .o_fleetiq_invoice .o_inv_details td.label {
+                width: 32%;
+                color: #6b7280;
+                font-size: 11px;
+              }
+              .o_fleetiq_invoice .o_inv_details td.value {
+                color: #1f2937;
+                font-weight: 600;
+              }
+              .o_fleetiq_invoice .o_inv_lines {
+                width: 100%;
+                border-collapse: collapse;
+                margin-bottom: 16px;
+              }
+              .o_fleetiq_invoice .o_inv_lines thead th {
+                background: #0f172a;
+                color: #ffffff;
+                padding: 9px 10px;
+                font-size: 9px;
+                text-transform: uppercase;
+                letter-spacing: 0.6px;
+                text-align: left;
+              }
+              .o_fleetiq_invoice .o_inv_lines thead th.num {
+                text-align: right;
+              }
+              .o_fleetiq_invoice .o_inv_lines tbody td {
+                padding: 11px 10px;
+                border-bottom: 1px solid #e5e7eb;
+                vertical-align: top;
+              }
+              .o_fleetiq_invoice .o_inv_lines tbody td.num {
+                text-align: right;
+                font-variant-numeric: tabular-nums;
+                white-space: nowrap;
+              }
+              .o_fleetiq_invoice .o_inv_line_title {
+                font-weight: 700;
+                color: #0f172a;
+              }
+              .o_fleetiq_invoice .o_inv_line_desc {
+                color: #6b7280;
+                font-size: 11px;
+                margin-top: 3px;
+              }
+              .o_fleetiq_invoice .o_inv_bottom {
+                width: 100%;
+                border-collapse: collapse;
+                margin-top: 4px;
+              }
+              .o_fleetiq_invoice .o_inv_bottom > tbody > tr > td {
+                vertical-align: top;
+              }
+              .o_fleetiq_invoice .o_inv_notes {
+                padding-right: 20px;
+              }
+              .o_fleetiq_invoice .o_inv_notes p {
+                margin: 0 0 5px 0;
+              }
+              .o_fleetiq_invoice .o_inv_totals {
+                width: 100%;
+                border-collapse: collapse;
+                background: #eff6ff;
+                border: 1px solid #dbeafe;
+              }
+              .o_fleetiq_invoice .o_inv_totals td {
+                padding: 7px 10px;
+              }
+              .o_fleetiq_invoice .o_inv_totals td.amount {
+                text-align: right;
+                font-variant-numeric: tabular-nums;
+                white-space: nowrap;
+              }
+              .o_fleetiq_invoice .o_inv_totals tr.grand td {
+                background: #1d4ed8;
+                color: #ffffff;
+                font-weight: 700;
+                font-size: 13px;
+              }
+              .o_fleetiq_invoice .o_inv_footer {
+                margin-top: 18px;
+                padding-top: 9px;
+                border-top: 1px solid #e5e7eb;
+                color: #6b7280;
+                font-size: 9px;
+              }
+              .o_fleetiq_invoice .o_inv_draft {
+                margin-top: 14px;
+                padding: 9px 12px;
+                background: #fffbeb;
+                border: 1px solid #fde68a;
+                color: #92400e;
+                font-weight: 700;
+                text-align: center;
+                letter-spacing: 1px;
+              }
+            </style>
 
-            <!-- Détails mission -->
-            <div class="row mb-4">
-              <div class="col-7">
-                <div class="text-muted small text-uppercase mb-1">Détails de la mission</div>
-                <table class="table table-sm table-borderless mb-0">
-                  <tr>
-                    <td class="text-muted" style="width:35%;">Référence</td>
-                    <td><strong t-field="doc.name"/></td>
-                  </tr>
-                  <tr>
-                    <td class="text-muted">Trajet</td>
-                    <td><span t-field="doc.origin"/> → <span t-field="doc.destination"/></td>
-                  </tr>
-                  <tr>
-                    <td class="text-muted">Véhicule</td>
-                    <td>
-                      <span t-field="doc.vehicle_id.name"/>
-                      <span t-if="doc.vehicle_id.license_plate"> (<span t-field="doc.vehicle_id.license_plate"/>)</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="text-muted">Conducteur</td>
-                    <td><span t-field="doc.driver_id.name"/></td>
-                  </tr>
-                  <tr>
-                    <td class="text-muted">Période</td>
-                    <td>
-                      <span t-field="doc.planned_start"/>
-                      <span t-if="doc.planned_end"> → <span t-field="doc.planned_end"/></span>
-                    </td>
-                  </tr>
-                </table>
-              </div>
-              <div class="col-5">
-                <div class="text-muted small text-uppercase mb-1">Conditions</div>
-                <p class="mb-1">Paiement : 30 jours date de facture.</p>
-                <p class="mb-1">Devise : <span t-field="currency.name"/></p>
-                <p class="mb-1" t-if="doc.company_id.vat">TVA société : <span t-field="doc.company_id.vat"/></p>
-              </div>
-            </div>
+            <!-- En-tête -->
+            <table class="o_inv_top">
+              <tr>
+                <td style="width: 55%; vertical-align: top;">
+                  <div class="o_inv_title">FACTURE</div>
+                  <div class="o_inv_tagline">Transport &amp; logistique</div>
+                  <div class="o_inv_ref">
+                    N° <span t-if="doc.invoice_ref" t-field="doc.invoice_ref"/><span t-else="" t-field="doc.name"/>
+                  </div>
+                  <div class="o_inv_rule"></div>
+                </td>
+                <td style="width: 45%; vertical-align: top; text-align: right;">
+                  <span t-if="doc.invoice_state == 'validated'" class="o_inv_badge ok">Facture validée</span>
+                  <span t-else="" class="o_inv_badge draft">Brouillon</span>
+                </td>
+              </tr>
+            </table>
+
+            <!-- Métadonnées -->
+            <table class="o_inv_meta">
+              <tr>
+                <td>
+                  <div class="label">N° facture</div>
+                  <div class="value">
+                    <span t-if="doc.invoice_ref" t-field="doc.invoice_ref"/>
+                    <span t-else="" t-field="doc.name"/>
+                  </div>
+                </td>
+                <td>
+                  <div class="label">Date</div>
+                  <div class="value"><span t-field="doc.invoice_date"/></div>
+                </td>
+                <td>
+                  <div class="label">Mission</div>
+                  <div class="value"><span t-field="doc.name"/></div>
+                </td>
+                <td>
+                  <div class="label">Montant TTC</div>
+                  <div class="value amount">
+                    <span t-field="doc.amount_total"
+                          t-options='{"widget": "monetary", "display_currency": currency}'/>
+                  </div>
+                </td>
+              </tr>
+            </table>
+
+            <!-- Client + mission -->
+            <table class="o_inv_parties">
+              <tr>
+                <td>
+                  <div class="o_inv_label">Facturé à</div>
+                  <div t-if="doc.client_id">
+                    <div class="o_inv_client_name" t-field="doc.client_id.name"/>
+                    <div t-if="doc.client_id.street" t-field="doc.client_id.street"/>
+                    <div>
+                      <span t-if="doc.client_id.zip" t-field="doc.client_id.zip"/>
+                      <span t-if="doc.client_id.city" t-field="doc.client_id.city"/>
+                    </div>
+                    <div t-if="doc.client_id.vat" class="o_inv_muted">
+                      TVA : <span t-field="doc.client_id.vat"/>
+                    </div>
+                    <div t-if="doc.client_id.phone" class="o_inv_muted">
+                      <span t-field="doc.client_id.phone"/>
+                    </div>
+                    <div t-if="doc.client_id.email" class="o_inv_muted">
+                      <span t-field="doc.client_id.email"/>
+                    </div>
+                  </div>
+                  <div t-else="" class="o_inv_muted">Client non renseigné</div>
+                </td>
+                <td>
+                  <div class="o_inv_label">Détails de la mission</div>
+                  <table class="o_inv_details">
+                    <tr>
+                      <td class="label">Trajet</td>
+                      <td class="value">
+                        <span t-field="doc.origin"/> → <span t-field="doc.destination"/>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="label">Véhicule</td>
+                      <td class="value">
+                        <span t-if="doc.vehicle_id.model_id">
+                          <span t-field="doc.vehicle_id.model_id.brand_id.name"/>
+                          <span t-field="doc.vehicle_id.model_id.name"/>
+                        </span>
+                        <span t-else="" t-field="doc.vehicle_id.name"/>
+                        <span t-if="doc.vehicle_id.license_plate">
+                          — <span t-field="doc.vehicle_id.license_plate"/>
+                        </span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="label">Conducteur</td>
+                      <td class="value"><span t-field="doc.driver_id.name"/></td>
+                    </tr>
+                    <tr>
+                      <td class="label">Période</td>
+                      <td class="value">
+                        <span t-field="doc.planned_start"/>
+                        <span t-if="doc.planned_end"> → <span t-field="doc.planned_end"/></span>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
 
             <!-- Ligne de facturation -->
-            <table class="table table-sm mb-4">
-              <thead style="background-color:#111827; color:#ffffff;">
+            <table class="o_inv_lines">
+              <thead>
                 <tr>
-                  <th style="width:52%;">Description</th>
-                  <th class="text-end">Distance</th>
-                  <th class="text-end">Prix / km</th>
-                  <th class="text-end">Montant HT</th>
+                  <th style="width: 52%;">Description</th>
+                  <th class="num">Distance</th>
+                  <th class="num">Prix / km</th>
+                  <th class="num">Montant HT</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td>
-                    <strong>Prestation de transport</strong><br/>
-                    <span class="text-muted">
+                    <div class="o_inv_line_title">Prestation de transport</div>
+                    <div class="o_inv_line_desc">
                       Mission <span t-field="doc.name"/> —
                       <span t-field="doc.origin"/> → <span t-field="doc.destination"/>
-                    </span>
+                    </div>
                   </td>
-                  <td class="text-end"><span t-field="doc.distance_km"/> km</td>
-                  <td class="text-end">
+                  <td class="num"><span t-field="doc.distance_km"/> km</td>
+                  <td class="num">
                     <span t-field="doc.unit_price"
                           t-options='{"widget": "monetary", "display_currency": currency}'/>
                   </td>
-                  <td class="text-end">
+                  <td class="num">
                     <span t-field="doc.amount_untaxed"
                           t-options='{"widget": "monetary", "display_currency": currency}'/>
                   </td>
@@ -136,45 +399,57 @@
               </tbody>
             </table>
 
-            <!-- Totaux -->
-            <div class="row">
-              <div class="col-7">
-                <p class="small text-muted mb-1">Merci de votre confiance.</p>
-                <p class="small text-muted mb-0">
-                  Document généré par FleetIQ à partir des données métier Odoo.
-                </p>
-              </div>
-              <div class="col-5">
-                <table class="table table-sm mb-0">
-                  <tr>
-                    <td>Total HT</td>
-                    <td class="text-end">
-                      <span t-field="doc.amount_untaxed"
-                            t-options='{"widget": "monetary", "display_currency": currency}'/>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>TVA <span t-field="doc.tax_rate"/> %</td>
-                    <td class="text-end">
-                      <span t-field="doc.amount_tax"
-                            t-options='{"widget": "monetary", "display_currency": currency}'/>
-                    </td>
-                  </tr>
-                  <tr style="border-top:2px solid #111827; font-size:1.1em;">
-                    <td><strong>Total TTC</strong></td>
-                    <td class="text-end">
-                      <strong>
+            <!-- Conditions + totaux -->
+            <table class="o_inv_bottom">
+              <tr>
+                <td style="width: 58%;" class="o_inv_notes">
+                  <div class="o_inv_label">Conditions de paiement</div>
+                  <p>Paiement à 30 jours date de facture.</p>
+                  <p>Devise : <span t-field="currency.name"/></p>
+                  <p class="o_inv_muted">Merci de votre confiance.</p>
+                </td>
+                <td style="width: 42%;">
+                  <table class="o_inv_totals">
+                    <tr>
+                      <td>Total HT</td>
+                      <td class="amount">
+                        <span t-field="doc.amount_untaxed"
+                              t-options='{"widget": "monetary", "display_currency": currency}'/>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>TVA <span t-field="doc.tax_rate"/> %</td>
+                      <td class="amount">
+                        <span t-field="doc.amount_tax"
+                              t-options='{"widget": "monetary", "display_currency": currency}'/>
+                      </td>
+                    </tr>
+                    <tr class="grand">
+                      <td>Total TTC</td>
+                      <td class="amount">
                         <span t-field="doc.amount_total"
                               t-options='{"widget": "monetary", "display_currency": currency}'/>
-                      </strong>
-                    </td>
-                  </tr>
-                </table>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+
+            <!-- Pied de page -->
+            <div class="o_inv_footer">
+              <strong t-field="doc.company_id.name"/>
+              <span t-if="doc.company_id.street"> — <span t-field="doc.company_id.street"/></span>
+              <span t-if="doc.company_id.zip">, <span t-field="doc.company_id.zip"/></span>
+              <span t-if="doc.company_id.city"> <span t-field="doc.company_id.city"/></span>
+              <span t-if="doc.company_id.vat"> — TVA : <span t-field="doc.company_id.vat"/></span>
+              <div style="margin-top: 3px;">
+                Document généré par FleetIQ à partir des données métier Odoo.
               </div>
             </div>
 
-            <div t-if="doc.invoice_state == 'draft'" class="alert alert-warning mt-4">
-              <strong>Brouillon</strong> — cette facture n'est pas encore validée.
+            <div t-if="doc.invoice_state == 'draft'" class="o_inv_draft">
+              BROUILLON — DOCUMENT NON VALIDÉ
             </div>
           </div>
         </t>

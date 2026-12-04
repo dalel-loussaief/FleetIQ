@@ -15,6 +15,45 @@ from datetime import datetime, timedelta
 
 now = datetime.now().replace(minute=0, second=0, microsecond=0)
 
+# ---------------------------------------------------------------- société démo
+company = env.company
+demo_company_details = (
+    "<p>FleetIQ<br/>"
+    "12 rue du Lac<br/>"
+    "1000 Tunis<br/>"
+    "Tunisie</p>"
+)
+if company.name == "My Company":
+    country = env.ref("base.tn", raise_if_not_found=False)
+    company_values = {
+        "name": "FleetIQ",
+        "street": "12 rue du Lac",
+        "zip": "1000",
+        "city": "Tunis",
+        "vat": "TN123456789",
+        "email": "contact@fleetiq.tn",
+        "phone": "+216 70 000 000",
+        "website": "https://fleetiq.tn",
+        "company_details": demo_company_details,
+    }
+    if country:
+        company_values["country_id"] = country.id
+    company.write(company_values)
+    if company.currency_id.name == "USD":
+        tnd = env.ref("base.TND", raise_if_not_found=False)
+        usd = env.ref("base.USD", raise_if_not_found=False)
+        if tnd:
+            tnd.active = True
+            company.currency_id = tnd
+            if usd:
+                env["fleet.mission"].search(
+                    [("currency_id", "=", usd.id)]).write({"currency_id": tnd.id})
+                env["fleet.dashboard"].search(
+                    [("currency_id", "=", usd.id)]).write({"currency_id": tnd.id})
+elif company.name == "FleetIQ" and "My Company" in str(company.company_details or ""):
+    # Répare les bases créées avant la mise à jour de l'en-tête société.
+    company.company_details = demo_company_details
+
 
 def find_or_create(model, domain, vals):
     rec = env[model].search(domain, limit=1)

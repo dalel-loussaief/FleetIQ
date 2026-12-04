@@ -55,13 +55,21 @@ Une mission peut être facturée depuis sa fiche :
 
 Le bouton génère une référence `FAC/AAAA/NNNN`, valide la facture et produit un
 PDF A4 avec l'en-tête société, le client, le détail de la mission, la TVA et le
-total TTC. Les factures sont aussi listées dans **FleetIQ → Factures**.
+total TTC. Le template a été retravaillé (bandeau facture, bloc client, détails
+mission, tableau de ligne, totaux et pied de page) et affiche toujours le numéro
+de facture. Une impression lancée depuis **Imprimer → Facture de mission**
+attribue aussi automatiquement la référence si nécessaire, afin qu'aucune
+facture ne soit imprimée sans identifiant. Les factures sont aussi listées dans
+**FleetIQ → Factures**.
 
 ## Données de démonstration
 
 Le script `scripts/seed_fleetiq_data.py` est idempotent et fonctionne sur une
 base vide. Il crée 8 véhicules, 4 clients, 9 missions facturables, 8 matériels,
-5 consommables, 13 mouvements, une intervention et des journaux de synchro.
+5 consommables, 13 mouvements, une intervention et des journaux de synchro. Il
+configure aussi la société de démonstration **FleetIQ** (Tunis, TVA et devise
+TND) lorsque la base utilise encore la société Odoo par défaut `My Company` en
+USD, afin que les en-têtes et montants des factures soient cohérents.
 
 ```bash
 # Linux / macOS / Git Bash

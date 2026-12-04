@@ -125,7 +125,8 @@ Following the user's request, a new modular addon was designed and implemented f
 - New models: `fleet.equipment.category`, `fleet.equipment`, `fleet.equipment.assignment`, `fleet.consumable`, `fleet.consumable.move`, `fleet.sync.log`, `fleet.dashboard` (single stored record).
 - Extended models: `fleet.vehicle`, `fleet.mission` (including client, distance, price, tax, invoice reference and state), `maintenance.request`.
 - A root **FleetIQ** menu consolidates the dashboard and all fleet data (vehicles, missions, invoices, incidents, equipment, consumables, moves, sync).
-- Mission invoicing is implemented: `FAC/AAAA/NNNN` sequence, **Facturer & imprimer** button, and an A4 QWeb PDF report (`fleet_equipment.report_mission_invoice`). Invoices are listed under **FleetIQ → Factures**.
+- Mission invoicing is implemented: `FAC/AAAA/NNNN` sequence, **Facturer & imprimer** button, and an A4 QWeb PDF report (`fleet_equipment.report_mission_invoice`). The redesigned invoice shows a clear invoice number, client block, mission details, line table, VAT/totals and footer. Printing through the **Print** menu also assigns the invoice reference and validates the document, so a PDF is never generated without an ID. Invoices are listed under **FleetIQ → Factures**.
+- The demo company is configured as **FleetIQ** (Tunis) with TND currency when the database still uses Odoo's default `My Company`/USD, so the invoice header and amounts look realistic.
 - Demo data (8 vehicles, 4 clients, 9 billable missions, 8 equipment, 5 consumables, 13 moves, sync logs) was loaded into the `fleetiq` database via `scripts/seed_fleetiq_data.py`; dashboard indicators are now non-zero.
 - The FastAPI connector is a default Docker service; Swagger is available at `http://localhost:8000/docs` after `docker compose up -d`.
 - Project-local OpenCode skills were added under `.opencode/skills/`: `frontend-design`, `odoo-ui-design`, `qweb-report-design`.

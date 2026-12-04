@@ -199,10 +199,21 @@ Légende : **O** = obligatoire, **D** = défaut, **M2O** = Many2one, **O2M** = O
 - Le bouton **Facturer & imprimer** attribue la référence si nécessaire, passe
   `invoice_state` à `validated` puis lance le rapport QWeb
   `fleet_equipment.report_mission_invoice`.
-- Le PDF A4 reprend l'en-tête société (`web.external_layout`), le client, le
-  détail de la mission, la distance, le prix au km, la TVA et le total TTC.
+- Toute impression du rapport passe par `_render_qweb_pdf`/`_render_qweb_html`
+  sur `ir.actions.report` : si la mission n'a pas encore de numéro, la référence
+  est générée et la facture validée avant le rendu. Une facture ne peut donc
+  plus être imprimée sans identifiant, même depuis **Imprimer → Facture de
+  mission**.
+- Le PDF A4 a été redessiné : en-tête société, titre **FACTURE** avec badge
+  d'état, bandeau de métadonnées (n° facture, date, mission, montant TTC), bloc
+  **Facturé à**, détails de mission (trajet, véhicule, conducteur, période),
+  tableau de ligne, conditions de paiement, totaux HT/TVA/TTC et pied de page
+  légal. Le numéro `FAC/AAAA/NNNN` est visible en permanence.
 - Le rapport est aussi disponible dans **Imprimer → Facture de mission** et
   depuis le menu **FleetIQ → Factures**.
+- La société de démonstration est renommée **FleetIQ** (Tunis) et passe en TND
+  si la base utilise encore `My Company`/USD, afin que l'en-tête et les montants
+  de la facture soient cohérents.
 - Aucune donnée GPS brute n'entre dans la facture : seules les données métier
   Odoo sont imprimées.
 
@@ -393,7 +404,9 @@ Le module a été installé et mis à jour sur la base `fleetiq` (Odoo 17 en Doc
 | Sortie de 32,5 unités à 1,75 | `stock_qty = -32,5`, `total_cost = 56,88`, `vehicle.consumable_cost_total = 56,88` |
 | Tableau de bord | `vehicle_total = 1`, `mission_active = 1`, `equipment_installed = 1`, `consumable_month_cost = 56,88` |
 | Facture de mission | `amount_total = 267,75` pour `FAC/2026/0001` (225,00 HT + 42,75 TVA) |
-| Rendu PDF QWeb | `%PDF` généré (30 176 octets), aucune erreur de template |
+| Facture redesignée | numéro visible sous le titre et dans le bandeau, bloc client, détails mission, tableau de ligne, totaux et pied de page |
+| Rendu PDF QWeb | `%PDF` généré (29 127 octets), aucune erreur de template |
+| Impression d'un brouillon | `FAC/2026/0009` attribué automatiquement, état `validated`, PDF généré, séquence restaurée à 9 |
 
 Les contraintes d'unicité (`ref`, `event_id`, `invoice_ref`) et la validation `quantity > 0` sont déclarées au niveau Odoo/SQL. La séquence de facture est alignée sur la plus grande référence existante pour éviter les doublons.
 
@@ -410,7 +423,7 @@ Le script de démonstration a ensuite été exécuté et **commité** sur la bas
 | Consommables | 5 (valeur du stock 5 092,75) |
 | Mouvements | 13 (coût consommables 792,25) |
 | Journal de synchronisation | 5 (1 pending, 1 sent, 2 ack, 1 error) |
-| Factures | 5 validées, 4 brouillons, CA facturé 966,88 TTC |
+| Factures | 5 validées (CA 966,88 TTC), 4 missions à facturer |
 
 ## 11. Fichiers produits
 

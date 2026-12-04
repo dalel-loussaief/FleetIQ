@@ -16,6 +16,9 @@ Extension Odoo 17 du module `fleet_mission`.
   `maintenance.request` (matériel Fleet, consommables).
 - Facturation : séquence `FAC/AAAA/NNNN`, bouton **Facturer & imprimer**,
   rapport PDF A4 `report_mission_invoice.xml` et menu **Factures**.
+  Toute impression (bouton ou menu **Imprimer**) garantit l'attribution d'un
+  numéro de facture et la validation du document. Le template PDF affiche
+  clairement le numéro, le client, la mission, la ligne, la TVA et les totaux.
 
 ## Installation
 

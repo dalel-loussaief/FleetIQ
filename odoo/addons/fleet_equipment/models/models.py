@@ -502,3 +502,34 @@ class FleetDashboard(models.Model):
             "view_mode": "form",
             "target": "current",
         }
+
+
+# ------------------------------------------------------- impression facture
+class IrActionsReport(models.Model):
+    """Garantit qu'une facture imprimée possède toujours un numéro."""
+
+    _inherit = "ir.actions.report"
+
+    def _ensure_mission_invoice_number(self, report_ref, res_ids):
+        report = self._get_report(report_ref) if isinstance(report_ref, str) else report_ref
+        if report and report.report_name == "fleet_equipment.report_mission_invoice" and res_ids:
+            if isinstance(res_ids, models.Model):
+                res_ids = res_ids.ids
+            self.env["fleet.mission"].browse(res_ids).action_generate_invoice()
+
+    def report_action(self, docids, data=None, config=True):
+        if self.report_name == "fleet_equipment.report_mission_invoice" and docids:
+            if isinstance(docids, models.Model):
+                missions = docids
+            else:
+                missions = self.env["fleet.mission"].browse(docids)
+            missions.action_generate_invoice()
+        return super().report_action(docids, data=data, config=config)
+
+    def _render_qweb_pdf(self, report_ref, res_ids=None, data=None):
+        self._ensure_mission_invoice_number(report_ref, res_ids)
+        return super()._render_qweb_pdf(report_ref, res_ids=res_ids, data=data)
+
+    def _render_qweb_html(self, report_ref, docids, data=None):
+        self._ensure_mission_invoice_number(report_ref, docids)
+        return super()._render_qweb_html(report_ref, docids, data=data)
