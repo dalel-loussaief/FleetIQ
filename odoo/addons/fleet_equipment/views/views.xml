@@ -1,0 +1,534 @@
+<odoo>
+  <!-- ===================================================== CATÉGORIES -->
+  <record id="view_equipment_category_tree" model="ir.ui.view">
+    <field name="name">fleet.equipment.category.tree</field>
+    <field name="model">fleet.equipment.category</field>
+    <field name="arch" type="xml">
+      <tree>
+        <field name="code"/>
+        <field name="name"/>
+        <field name="description"/>
+      </tree>
+    </field>
+  </record>
+
+  <record id="view_equipment_category_form" model="ir.ui.view">
+    <field name="name">fleet.equipment.category.form</field>
+    <field name="model">fleet.equipment.category</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <group>
+            <field name="code"/>
+            <field name="name"/>
+            <field name="description"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <!-- ======================================================= MATÉRIEL -->
+  <record id="view_equipment_tree" model="ir.ui.view">
+    <field name="name">fleet.equipment.tree</field>
+    <field name="model">fleet.equipment</field>
+    <field name="arch" type="xml">
+      <tree decoration-danger="state == 'maintenance'" decoration-muted="state == 'scrapped'">
+        <field name="ref"/>
+        <field name="name"/>
+        <field name="category_id"/>
+        <field name="serial_number"/>
+        <field name="vehicle_id"/>
+        <field name="install_date"/>
+        <field name="next_inspection_date"/>
+        <field name="purchase_cost"/>
+        <field name="state" widget="badge"/>
+      </tree>
+    </field>
+  </record>
+
+  <record id="view_equipment_form" model="ir.ui.view">
+    <field name="name">fleet.equipment.form</field>
+    <field name="model">fleet.equipment</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <field name="state" widget="statusbar"
+                 statusbar_visible="stock,installed,maintenance,scrapped"/>
+        </header>
+        <sheet>
+          <div class="oe_title">
+            <label for="name"/>
+            <h1><field name="name" placeholder="Traceur GPS-01"/></h1>
+            <h3><field name="ref" placeholder="EQ-001"/></h3>
+          </div>
+          <group>
+            <group string="Identification">
+              <field name="category_id"/>
+              <field name="serial_number"/>
+              <field name="supplier_id"/>
+              <field name="purchase_date"/>
+              <field name="purchase_cost"/>
+            </group>
+            <group string="Affectation véhicule">
+              <field name="vehicle_id"/>
+              <field name="install_date"/>
+              <field name="install_odometer"/>
+              <field name="next_inspection_date"/>
+            </group>
+          </group>
+          <notebook>
+            <page string="Affectations">
+              <field name="assignment_ids">
+                <tree editable="bottom">
+                  <field name="vehicle_id"/>
+                  <field name="start_date"/>
+                  <field name="end_date"/>
+                  <field name="odometer_start"/>
+                  <field name="odometer_end"/>
+                  <field name="reason"/>
+                  <field name="active"/>
+                </tree>
+              </field>
+            </page>
+            <page string="Consommations liées">
+              <field name="consumable_move_ids" readonly="1">
+                <tree>
+                  <field name="date"/>
+                  <field name="consumable_id"/>
+                  <field name="move_type"/>
+                  <field name="quantity"/>
+                  <field name="total_cost"/>
+                  <field name="mission_id"/>
+                  <field name="maintenance_id"/>
+                </tree>
+              </field>
+            </page>
+            <page string="Synchronisation">
+              <field name="sync_log_ids" readonly="1">
+                <tree>
+                  <field name="direction"/>
+                  <field name="resource_type"/>
+                  <field name="event_id"/>
+                  <field name="status" widget="badge"/>
+                  <field name="sent_at"/>
+                  <field name="retry_count"/>
+                  <field name="error_message"/>
+                </tree>
+              </field>
+            </page>
+            <page string="Notes">
+              <field name="notes" placeholder="Notes internes..."/>
+            </page>
+          </notebook>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <!-- =================================================== AFFECTATIONS -->
+  <record id="view_assignment_tree" model="ir.ui.view">
+    <field name="name">fleet.equipment.assignment.tree</field>
+    <field name="model">fleet.equipment.assignment</field>
+    <field name="arch" type="xml">
+      <tree>
+        <field name="equipment_id"/>
+        <field name="vehicle_id"/>
+        <field name="start_date"/>
+        <field name="end_date"/>
+        <field name="odometer_start"/>
+        <field name="odometer_end"/>
+        <field name="reason"/>
+        <field name="active"/>
+      </tree>
+    </field>
+  </record>
+
+  <record id="view_assignment_form" model="ir.ui.view">
+    <field name="name">fleet.equipment.assignment.form</field>
+    <field name="model">fleet.equipment.assignment</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <group>
+            <group>
+              <field name="equipment_id"/>
+              <field name="vehicle_id"/>
+              <field name="reason"/>
+            </group>
+            <group>
+              <field name="start_date"/>
+              <field name="end_date"/>
+              <field name="odometer_start"/>
+              <field name="odometer_end"/>
+              <field name="active"/>
+            </group>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <!-- ================================================== CONSOMMABLES -->
+  <record id="view_consumable_tree" model="ir.ui.view">
+    <field name="name">fleet.consumable.tree</field>
+    <field name="model">fleet.consumable</field>
+    <field name="arch" type="xml">
+      <tree decoration-danger="stock_qty &lt; min_stock">
+        <field name="ref"/>
+        <field name="name"/>
+        <field name="category"/>
+        <field name="uom"/>
+        <field name="unit_cost"/>
+        <field name="min_stock"/>
+        <field name="stock_qty"/>
+        <field name="supplier_id"/>
+        <field name="active"/>
+      </tree>
+    </field>
+  </record>
+
+  <record id="view_consumable_form" model="ir.ui.view">
+    <field name="name">fleet.consumable.form</field>
+    <field name="model">fleet.consumable</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <div class="oe_title">
+            <label for="name"/>
+            <h1><field name="name" placeholder="Huile moteur 5W30"/></h1>
+            <h3><field name="ref" placeholder="CONS-001"/></h3>
+          </div>
+          <group>
+            <group string="Catalogue">
+              <field name="category"/>
+              <field name="uom"/>
+              <field name="unit_cost"/>
+              <field name="supplier_id"/>
+              <field name="active"/>
+            </group>
+            <group string="Stock">
+              <field name="min_stock"/>
+              <field name="stock_qty" readonly="1"/>
+            </group>
+          </group>
+          <notebook>
+            <page string="Mouvements">
+              <field name="move_ids" readonly="1">
+                <tree>
+                  <field name="date"/>
+                  <field name="move_type"/>
+                  <field name="quantity"/>
+                  <field name="unit_cost"/>
+                  <field name="total_cost"/>
+                  <field name="vehicle_id"/>
+                  <field name="mission_id"/>
+                  <field name="maintenance_id"/>
+                </tree>
+              </field>
+            </page>
+          </notebook>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <!-- =============================================== MOUVEMENTS STOCK -->
+  <record id="view_consumable_move_tree" model="ir.ui.view">
+    <field name="name">fleet.consumable.move.tree</field>
+    <field name="model">fleet.consumable.move</field>
+    <field name="arch" type="xml">
+      <tree decoration-success="move_type == 'in'" decoration-warning="move_type == 'out'">
+        <field name="date"/>
+        <field name="name"/>
+        <field name="consumable_id"/>
+        <field name="move_type"/>
+        <field name="quantity"/>
+        <field name="unit_cost"/>
+        <field name="total_cost" sum="Total"/>
+        <field name="vehicle_id"/>
+        <field name="equipment_id"/>
+        <field name="mission_id"/>
+        <field name="maintenance_id"/>
+        <field name="reference"/>
+      </tree>
+    </field>
+  </record>
+
+  <record id="view_consumable_move_form" model="ir.ui.view">
+    <field name="name">fleet.consumable.move.form</field>
+    <field name="model">fleet.consumable.move</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <group>
+            <group string="Mouvement">
+              <field name="consumable_id"/>
+              <field name="move_type"/>
+              <field name="quantity"/>
+              <field name="unit_cost"/>
+              <field name="total_cost" readonly="1"/>
+              <field name="date"/>
+              <field name="reference"/>
+            </group>
+            <group string="Rattachement">
+              <field name="vehicle_id"/>
+              <field name="equipment_id"/>
+              <field name="mission_id"/>
+              <field name="maintenance_id"/>
+              <field name="partner_id"/>
+            </group>
+          </group>
+          <group>
+            <field name="notes" placeholder="Commentaire..."/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <!-- ============================================== JOURNAL SYNCHRO -->
+  <record id="view_sync_log_tree" model="ir.ui.view">
+    <field name="name">fleet.sync.log.tree</field>
+    <field name="model">fleet.sync.log</field>
+    <field name="arch" type="xml">
+      <tree decoration-danger="status == 'error'" decoration-muted="status == 'pending'">
+        <field name="sent_at"/>
+        <field name="direction"/>
+        <field name="resource_type"/>
+        <field name="record_ref"/>
+        <field name="event_id"/>
+        <field name="status" widget="badge"/>
+        <field name="retry_count"/>
+        <field name="error_message"/>
+      </tree>
+    </field>
+  </record>
+
+  <record id="view_sync_log_form" model="ir.ui.view">
+    <field name="name">fleet.sync.log.form</field>
+    <field name="model">fleet.sync.log</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <field name="status" widget="statusbar"/>
+        </header>
+        <sheet>
+          <group>
+            <group string="Échange">
+              <field name="direction"/>
+              <field name="resource_type"/>
+              <field name="record_ref"/>
+              <field name="event_id"/>
+              <field name="sent_at"/>
+              <field name="retry_count"/>
+            </group>
+            <group string="Objet lié">
+              <field name="vehicle_id"/>
+              <field name="equipment_id"/>
+              <field name="consumable_id"/>
+              <field name="move_id"/>
+            </group>
+          </group>
+          <group string="Payload / Erreur">
+            <field name="payload" placeholder='{"event_id":"evt-10001", ...}'/>
+            <field name="error_message"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <!-- ============================================== TABLEAU DE BORD -->
+  <record id="view_dashboard_form" model="ir.ui.view">
+    <field name="name">fleet.dashboard.form</field>
+    <field name="model">fleet.dashboard</field>
+    <field name="arch" type="xml">
+      <form create="false" edit="false" delete="false">
+        <sheet>
+          <group string="Flotte">
+            <group>
+              <field name="vehicle_total" readonly="1"/>
+              <field name="vehicle_available" readonly="1"/>
+            </group>
+            <group>
+              <field name="vehicle_on_mission" readonly="1"/>
+              <field name="vehicle_immobilized" readonly="1"/>
+            </group>
+          </group>
+          <group string="Missions">
+            <group>
+              <field name="mission_active" readonly="1"/>
+              <field name="mission_done" readonly="1"/>
+            </group>
+            <group>
+              <field name="mission_late" readonly="1"/>
+            </group>
+          </group>
+          <group string="Matériel &amp; consommables">
+            <group>
+              <field name="equipment_total" readonly="1"/>
+              <field name="equipment_installed" readonly="1"/>
+              <field name="equipment_in_stock" readonly="1"/>
+            </group>
+            <group>
+              <field name="consumable_low_stock_count" readonly="1"/>
+              <field name="consumable_month_cost" readonly="1"/>
+            </group>
+          </group>
+          <group string="Synchronisation Big Data">
+            <group>
+              <field name="sync_pending_count" readonly="1"/>
+            </group>
+            <group>
+              <field name="sync_error_count" readonly="1"/>
+            </group>
+          </group>
+          <div class="text-muted">
+            Les indicateurs GPS/événements (reçus, traités, rejetés, débit, latence, volume)
+            proviennent du connecteur MongoDB et ne sont pas dupliqués dans PostgreSQL.
+          </div>
+        </sheet>
+      </form>
+    </field>
+  </record>
+
+  <!-- ============================================= HÉRITAGE VÉHICULE -->
+  <record id="view_vehicle_fleet_equipment" model="ir.ui.view">
+    <field name="name">fleet.vehicle.form.fleet_equipment</field>
+    <field name="model">fleet.vehicle</field>
+    <field name="inherit_id" ref="fleet.fleet_vehicle_view_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//field[@name='license_plate']" position="after">
+        <field name="operational_state" readonly="1"/>
+        <field name="immobilized"/>
+      </xpath>
+      <xpath expr="//sheet/notebook" position="inside">
+        <page string="Matériel &amp; consommables">
+          <group>
+            <group>
+              <field name="equipment_count" readonly="1"/>
+            </group>
+            <group>
+              <field name="consumable_cost_total" readonly="1"/>
+            </group>
+          </group>
+          <separator string="Matériels installés"/>
+          <field name="equipment_ids">
+            <tree>
+              <field name="ref"/>
+              <field name="name"/>
+              <field name="category_id"/>
+              <field name="serial_number"/>
+              <field name="install_date"/>
+              <field name="next_inspection_date"/>
+              <field name="state"/>
+            </tree>
+          </field>
+          <separator string="Consommations"/>
+          <field name="consumable_move_ids" readonly="1">
+            <tree>
+              <field name="date"/>
+              <field name="consumable_id"/>
+              <field name="move_type"/>
+              <field name="quantity"/>
+              <field name="total_cost"/>
+              <field name="mission_id"/>
+              <field name="maintenance_id"/>
+            </tree>
+          </field>
+        </page>
+      </xpath>
+    </field>
+  </record>
+
+  <!-- ========================================== HÉRITAGE MAINTENANCE -->
+  <record id="view_maintenance_request_fleet_equipment" model="ir.ui.view">
+    <field name="name">maintenance.request.form.fleet_equipment</field>
+    <field name="model">maintenance.request</field>
+    <field name="inherit_id" ref="maintenance.hr_equipment_request_view_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//field[@name='equipment_id']" position="after">
+        <field name="fleet_equipment_id"/>
+        <field name="consumable_cost_total" readonly="1"/>
+      </xpath>
+      <xpath expr="//sheet/notebook" position="inside">
+        <page string="Consommables utilisés">
+          <field name="consumable_move_ids">
+            <tree editable="bottom">
+              <field name="date"/>
+              <field name="consumable_id"/>
+              <field name="move_type"/>
+              <field name="quantity"/>
+              <field name="unit_cost"/>
+              <field name="total_cost" readonly="1"/>
+              <field name="vehicle_id"/>
+              <field name="reference"/>
+            </tree>
+          </field>
+        </page>
+      </xpath>
+    </field>
+  </record>
+
+  <!-- ======================================================= ACTIONS -->
+  <record id="action_equipment" model="ir.actions.act_window">
+    <field name="name">Matériel / équipements</field>
+    <field name="res_model">fleet.equipment</field>
+    <field name="view_mode">tree,form</field>
+  </record>
+
+  <record id="action_equipment_category" model="ir.actions.act_window">
+    <field name="name">Catégories de matériel</field>
+    <field name="res_model">fleet.equipment.category</field>
+    <field name="view_mode">tree,form</field>
+  </record>
+
+  <record id="action_equipment_assignment" model="ir.actions.act_window">
+    <field name="name">Affectations matériel</field>
+    <field name="res_model">fleet.equipment.assignment</field>
+    <field name="view_mode">tree,form</field>
+  </record>
+
+  <record id="action_consumable" model="ir.actions.act_window">
+    <field name="name">Consommables</field>
+    <field name="res_model">fleet.consumable</field>
+    <field name="view_mode">tree,form</field>
+  </record>
+
+  <record id="action_consumable_move" model="ir.actions.act_window">
+    <field name="name">Mouvements de consommables</field>
+    <field name="res_model">fleet.consumable.move</field>
+    <field name="view_mode">tree,form</field>
+  </record>
+
+  <record id="action_sync_log" model="ir.actions.act_window">
+    <field name="name">Journal de synchronisation</field>
+    <field name="res_model">fleet.sync.log</field>
+    <field name="view_mode">tree,form</field>
+  </record>
+
+  <record id="action_dashboard" model="ir.actions.act_window">
+    <field name="name">Tableau de bord</field>
+    <field name="res_model">fleet.dashboard</field>
+    <field name="view_mode">form</field>
+    <field name="target">current</field>
+  </record>
+
+  <!-- ========================================================= MENUS -->
+  <menuitem id="menu_equipment_root" name="Matériel &amp; Consommables" sequence="50"/>
+  <menuitem id="menu_equipment" name="Matériels / équipements"
+            parent="menu_equipment_root" action="action_equipment" sequence="10"/>
+  <menuitem id="menu_equipment_category" name="Catégories de matériel"
+            parent="menu_equipment_root" action="action_equipment_category" sequence="20"/>
+  <menuitem id="menu_equipment_assignment" name="Affectations"
+            parent="menu_equipment_root" action="action_equipment_assignment" sequence="30"/>
+  <menuitem id="menu_consumable" name="Consommables"
+            parent="menu_equipment_root" action="action_consumable" sequence="40"/>
+  <menuitem id="menu_consumable_move" name="Mouvements"
+            parent="menu_equipment_root" action="action_consumable_move" sequence="50"/>
+  <menuitem id="menu_sync_log" name="Synchronisation"
+            parent="menu_equipment_root" action="action_sync_log" sequence="60"/>
+  <menuitem id="menu_dashboard" name="Tableau de bord"
+            parent="menu_equipment_root" action="action_dashboard" sequence="70"/>
+</odoo>

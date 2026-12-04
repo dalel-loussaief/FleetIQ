@@ -1,5 +1,11 @@
 # FleetIQ
 FleetIQ_bigdata_ERP
+
+## Modules Odoo
+- `odoo/addons/fleet_mission` : véhicules (référence Big Data), missions, incidents.
+- `odoo/addons/fleet_equipment` : matériel/équipements, consommables, mouvements de stock,
+  journal de synchronisation et tableau de bord. Conception détaillée :
+  `docs/conception_materiel_consommables.md`. Contexte projet : `context.md`.
 cd C:\Users\LENOVO\Desktop\3emeGL\FleetIQ
 Démarrer l’infrastructure
 bash

@@ -1,0 +1,390 @@
+"""FleetIQ — Matériel / équipements et matières / consommables.
+
+Ce module complète ``fleet_mission`` sans modifier les objets standard
+``fleet`` et ``maintenance``. Voir docs/conception_materiel_consommables.md.
+"""
+
+from datetime import timedelta
+
+from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
+
+
+# ---------------------------------------------------------------- catégories
+class FleetEquipmentCategory(models.Model):
+    _name = "fleet.equipment.category"
+    _description = "Catégorie de matériel"
+    _order = "name"
+
+    name = fields.Char(string="Nom", required=True)
+    code = fields.Char(string="Code", required=True, help="Ex. CAT-GPS, CAT-TIRE")
+    description = fields.Text(string="Description")
+
+    _sql_constraints = [
+        ("equipment_category_code_unique", "unique(code)",
+         "Le code catégorie doit être unique."),
+    ]
+
+
+# ---------------------------------------------------------------- matériel
+class FleetEquipment(models.Model):
+    _name = "fleet.equipment"
+    _description = "Matériel / équipement de flotte"
+    _order = "ref"
+
+    ref = fields.Char(string="Référence matériel", required=True, copy=False,
+                      help="Référence Big Data, ex. EQ-001")
+    name = fields.Char(string="Désignation", required=True)
+    category_id = fields.Many2one("fleet.equipment.category", string="Catégorie")
+    serial_number = fields.Char(string="Numéro de série")
+    vehicle_id = fields.Many2one("fleet.vehicle", string="Véhicule affecté",
+                                 help="Affectation courante (référence VEH-...)")
+    state = fields.Selection([
+        ("stock", "En stock"),
+        ("installed", "Installé"),
+        ("maintenance", "En maintenance"),
+        ("scrapped", "Réformé"),
+    ], string="État", default="stock", required=True)
+    install_date = fields.Date(string="Date d'installation")
+    install_odometer = fields.Float(string="Kilométrage à l'installation", digits=(16, 2))
+    purchase_date = fields.Date(string="Date d'achat")
+    purchase_cost = fields.Float(string="Coût d'achat", digits=(16, 2))
+    supplier_id = fields.Many2one("res.partner", string="Fournisseur")
+    next_inspection_date = fields.Date(
+        string="Prochaine inspection",
+        help="Rappel par règle simple (comparaison de date), sans prédiction.")
+    notes = fields.Text(string="Notes")
+
+    assignment_ids = fields.One2many("fleet.equipment.assignment", "equipment_id",
+                                     string="Historique des affectations")
+    consumable_move_ids = fields.One2many("fleet.consumable.move", "equipment_id",
+                                          string="Consommations liées")
+    sync_log_ids = fields.One2many("fleet.sync.log", "equipment_id",
+                                   string="Journal de synchronisation")
+
+    _sql_constraints = [
+        ("equipment_ref_unique", "unique(ref)",
+         "La référence matériel doit être unique."),
+    ]
+
+
+class FleetEquipmentAssignment(models.Model):
+    _name = "fleet.equipment.assignment"
+    _description = "Historique d'affectation du matériel"
+    _order = "start_date desc"
+
+    equipment_id = fields.Many2one("fleet.equipment", string="Matériel", required=True)
+    vehicle_id = fields.Many2one("fleet.vehicle", string="Véhicule", required=True)
+    start_date = fields.Datetime(string="Date de début", default=fields.Datetime.now,
+                                 required=True)
+    end_date = fields.Datetime(string="Date de fin")
+    odometer_start = fields.Float(string="Kilométrage départ", digits=(16, 2))
+    odometer_end = fields.Float(string="Kilométrage fin", digits=(16, 2))
+    reason = fields.Char(string="Motif")
+    active = fields.Boolean(string="En cours", compute="_compute_active", store=True)
+
+    @api.depends("end_date")
+    def _compute_active(self):
+        for rec in self:
+            rec.active = not bool(rec.end_date)
+
+    @api.constrains("start_date", "end_date")
+    def _check_dates(self):
+        for rec in self:
+            if rec.end_date and rec.start_date and rec.end_date < rec.start_date:
+                raise ValidationError(
+                    _("La date de fin d'affectation ne peut pas précéder la date de début."))
+
+
+# ------------------------------------------------------------- consommables
+class FleetConsumable(models.Model):
+    _name = "fleet.consumable"
+    _description = "Matière / consommable"
+    _order = "ref"
+
+    ref = fields.Char(string="Référence", required=True, copy=False,
+                      help="Référence Big Data, ex. CONS-001")
+    name = fields.Char(string="Désignation", required=True)
+    category = fields.Selection([
+        ("fuel", "Carburant"),
+        ("oil", "Huile / lubrifiant"),
+        ("tire", "Pneu"),
+        ("part", "Pièce"),
+        ("tool", "Outil"),
+        ("other", "Autre"),
+    ], string="Catégorie", default="other", required=True)
+    uom = fields.Selection([
+        ("l", "Litre"),
+        ("piece", "Pièce"),
+        ("kg", "Kilogramme"),
+        ("hour", "Heure"),
+    ], string="Unité", default="piece", required=True)
+    unit_cost = fields.Float(string="Coût unitaire", digits=(16, 2))
+    min_stock = fields.Float(string="Stock minimum", digits=(16, 2))
+    stock_qty = fields.Float(string="Stock disponible", digits=(16, 2),
+                             compute="_compute_stock_qty", store=True)
+    supplier_id = fields.Many2one("res.partner", string="Fournisseur")
+    active = fields.Boolean(string="Actif", default=True)
+    move_ids = fields.One2many("fleet.consumable.move", "consumable_id",
+                               string="Mouvements")
+
+    @api.depends("move_ids.quantity", "move_ids.move_type")
+    def _compute_stock_qty(self):
+        for rec in self:
+            qty = 0.0
+            for move in rec.move_ids:
+                qty += move.quantity if move.move_type == "in" else -move.quantity
+            rec.stock_qty = qty
+
+    _sql_constraints = [
+        ("consumable_ref_unique", "unique(ref)",
+         "La référence consommable doit être unique."),
+    ]
+
+
+class FleetConsumableMove(models.Model):
+    _name = "fleet.consumable.move"
+    _description = "Mouvement de consommable"
+    _order = "date desc, id desc"
+
+    name = fields.Char(string="Libellé", compute="_compute_name", store=True)
+    consumable_id = fields.Many2one("fleet.consumable", string="Consommable",
+                                    required=True)
+    move_type = fields.Selection([
+        ("in", "Entrée"),
+        ("out", "Sortie"),
+    ], string="Type de mouvement", default="out", required=True)
+    quantity = fields.Float(string="Quantité", digits=(16, 2), default=1.0,
+                            required=True)
+    unit_cost = fields.Float(string="Coût unitaire", digits=(16, 2))
+    total_cost = fields.Float(string="Coût total", digits=(16, 2),
+                              compute="_compute_total_cost", store=True)
+    date = fields.Datetime(string="Date", default=fields.Datetime.now, required=True)
+    vehicle_id = fields.Many2one("fleet.vehicle", string="Véhicule")
+    equipment_id = fields.Many2one("fleet.equipment", string="Matériel")
+    maintenance_id = fields.Many2one("maintenance.request", string="Intervention")
+    mission_id = fields.Many2one("fleet.mission", string="Mission")
+    partner_id = fields.Many2one("res.partner", string="Fournisseur")
+    reference = fields.Char(string="Pièce justificative")
+    notes = fields.Text(string="Notes")
+    sync_log_ids = fields.One2many("fleet.sync.log", "move_id",
+                                   string="Journal de synchronisation")
+
+    @api.depends("consumable_id.ref", "consumable_id.name", "date")
+    def _compute_name(self):
+        for rec in self:
+            label = rec.consumable_id.ref or rec.consumable_id.name or _("Mouvement")
+            day = rec.date.date() if rec.date else fields.Date.today()
+            rec.name = f"{label} — {day}"
+
+    @api.depends("quantity", "unit_cost")
+    def _compute_total_cost(self):
+        for rec in self:
+            rec.total_cost = rec.quantity * rec.unit_cost
+
+    @api.onchange("consumable_id")
+    def _onchange_consumable_id(self):
+        for rec in self:
+            if rec.consumable_id:
+                rec.unit_cost = rec.consumable_id.unit_cost
+
+    @api.constrains("quantity")
+    def _check_quantity(self):
+        for rec in self:
+            if rec.quantity <= 0:
+                raise ValidationError(_("La quantité d'un mouvement doit être positive."))
+
+
+# ---------------------------------------------------------------- synchro
+class FleetSyncLog(models.Model):
+    _name = "fleet.sync.log"
+    _description = "Journal de synchronisation Odoo / Big Data"
+    _order = "sent_at desc, id desc"
+    _rec_name = "record_ref"
+
+    direction = fields.Selection([
+        ("out", "Odoo → Big Data"),
+        ("in", "Big Data → Odoo"),
+    ], string="Sens", default="out", required=True)
+    resource_type = fields.Selection([
+        ("vehicle", "Véhicule"),
+        ("equipment", "Matériel"),
+        ("consumable", "Consommable"),
+        ("statistics", "Statistiques"),
+    ], string="Ressource", default="vehicle", required=True)
+    record_ref = fields.Char(string="Référence enregistrement", required=True)
+    event_id = fields.Char(string="Identifiant événement", copy=False,
+                           help="Identifiant unique Kafka, ex. evt-10001")
+    status = fields.Selection([
+        ("pending", "En attente"),
+        ("sent", "Envoyé"),
+        ("error", "Erreur"),
+        ("ack", "Confirmé"),
+    ], string="Statut", default="pending", required=True)
+    sent_at = fields.Datetime(string="Date d'envoi")
+    error_message = fields.Text(string="Message d'erreur")
+    retry_count = fields.Integer(string="Nombre de tentatives", default=0)
+    payload = fields.Text(string="Données transmises (JSON)")
+
+    vehicle_id = fields.Many2one("fleet.vehicle", string="Véhicule")
+    equipment_id = fields.Many2one("fleet.equipment", string="Matériel")
+    consumable_id = fields.Many2one("fleet.consumable", string="Consommable")
+    move_id = fields.Many2one("fleet.consumable.move", string="Mouvement")
+
+    _sql_constraints = [
+        ("sync_event_id_unique", "unique(event_id)",
+         "Cet identifiant d'événement a déjà été synchronisé."),
+    ]
+
+
+# ------------------------------------------------------ extensions Odoo
+class FleetVehicleExtended(models.Model):
+    _inherit = "fleet.vehicle"
+
+    operational_state = fields.Selection([
+        ("available", "Disponible"),
+        ("on_mission", "En mission"),
+        ("immobilized", "Immobilisé"),
+    ], string="Statut opérationnel", compute="_compute_operational_state", store=True)
+    immobilized = fields.Boolean(string="Immobilisé", default=False,
+                                 help="Panne ou maintenance en cours")
+    equipment_ids = fields.One2many("fleet.equipment", "vehicle_id",
+                                    string="Matériels installés")
+    consumable_move_ids = fields.One2many("fleet.consumable.move", "vehicle_id",
+                                          string="Consommations")
+    sync_log_ids = fields.One2many("fleet.sync.log", "vehicle_id",
+                                   string="Journal de synchronisation")
+    equipment_count = fields.Integer(string="Nombre de matériels",
+                                     compute="_compute_equipment_count")
+    consumable_cost_total = fields.Float(string="Coût consommables", digits=(16, 2),
+                                         compute="_compute_consumable_cost_total")
+
+    @api.depends("immobilized")
+    def _compute_operational_state(self):
+        Mission = self.env["fleet.mission"]
+        for rec in self:
+            if rec.immobilized:
+                rec.operational_state = "immobilized"
+                continue
+            active = Mission.search_count([
+                ("vehicle_id", "=", rec.id),
+                ("state", "in", ["ongoing", "late"]),
+            ], limit=1)
+            rec.operational_state = "on_mission" if active else "available"
+
+    @api.depends("equipment_ids")
+    def _compute_equipment_count(self):
+        for rec in self:
+            rec.equipment_count = len(rec.equipment_ids)
+
+    @api.depends("consumable_move_ids.total_cost", "consumable_move_ids.move_type")
+    def _compute_consumable_cost_total(self):
+        for rec in self:
+            rec.consumable_cost_total = sum(
+                move.total_cost for move in rec.consumable_move_ids
+                if move.move_type == "out")
+
+
+class MaintenanceRequestExtended(models.Model):
+    _inherit = "maintenance.request"
+
+    # Ne pas confondre avec le champ standard 'equipment_id' de maintenance.
+    fleet_equipment_id = fields.Many2one("fleet.equipment", string="Matériel Fleet")
+    consumable_move_ids = fields.One2many("fleet.consumable.move", "maintenance_id",
+                                          string="Consommables utilisés")
+    consumable_cost_total = fields.Float(string="Coût consommables", digits=(16, 2),
+                                         compute="_compute_consumable_cost_total")
+
+    @api.depends("consumable_move_ids.total_cost")
+    def _compute_consumable_cost_total(self):
+        for rec in self:
+            rec.consumable_cost_total = sum(rec.consumable_move_ids.mapped("total_cost"))
+
+
+class FleetMissionExtended(models.Model):
+    _inherit = "fleet.mission"
+
+    consumable_move_ids = fields.One2many("fleet.consumable.move", "mission_id",
+                                          string="Consommations de la mission")
+
+    def _vehicles_to_recompute(self):
+        return self.mapped("vehicle_id")
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        missions = super().create(vals_list)
+        missions._vehicles_to_recompute()._compute_operational_state()
+        return missions
+
+    def write(self, vals):
+        vehicles = self._vehicles_to_recompute()
+        res = super().write(vals)
+        if "state" in vals or "vehicle_id" in vals:
+            (vehicles | self._vehicles_to_recompute())._compute_operational_state()
+        return res
+
+    def unlink(self):
+        vehicles = self._vehicles_to_recompute()
+        res = super().unlink()
+        vehicles.exists()._compute_operational_state()
+        return res
+
+
+# ------------------------------------------------------------ tableau de bord
+class FleetDashboard(models.TransientModel):
+    _name = "fleet.dashboard"
+    _description = "Tableau de bord FleetIQ (indicateurs descriptifs)"
+    _rec_name = "id"
+
+    vehicle_total = fields.Integer(string="Véhicules", compute="_compute_kpis")
+    vehicle_available = fields.Integer(string="Disponibles", compute="_compute_kpis")
+    vehicle_on_mission = fields.Integer(string="En mission", compute="_compute_kpis")
+    vehicle_immobilized = fields.Integer(string="Immobilisés", compute="_compute_kpis")
+    mission_active = fields.Integer(string="Missions en cours", compute="_compute_kpis")
+    mission_done = fields.Integer(string="Missions terminées", compute="_compute_kpis")
+    mission_late = fields.Integer(string="Missions en retard", compute="_compute_kpis")
+    equipment_total = fields.Integer(string="Matériels", compute="_compute_kpis")
+    equipment_installed = fields.Integer(string="Matériels installés", compute="_compute_kpis")
+    equipment_in_stock = fields.Integer(string="Matériels en stock", compute="_compute_kpis")
+    consumable_low_stock_count = fields.Integer(string="Articles sous le seuil",
+                                                compute="_compute_kpis")
+    consumable_month_cost = fields.Float(string="Coût consommables (30 j)", digits=(16, 2),
+                                         compute="_compute_kpis")
+    sync_pending_count = fields.Integer(string="Échanges en attente", compute="_compute_kpis")
+    sync_error_count = fields.Integer(string="Échanges en erreur", compute="_compute_kpis")
+
+    def _compute_kpis(self):
+        Vehicle = self.env["fleet.vehicle"]
+        Mission = self.env["fleet.mission"]
+        Equipment = self.env["fleet.equipment"]
+        Consumable = self.env["fleet.consumable"]
+        Move = self.env["fleet.consumable.move"]
+        Sync = self.env["fleet.sync.log"]
+
+        since = fields.Datetime.now() - timedelta(days=30)
+        month_moves = Move.search([
+            ("move_type", "=", "out"),
+            ("date", ">=", fields.Datetime.to_string(since)),
+        ])
+
+        for rec in self:
+            rec.vehicle_total = Vehicle.search_count([])
+            rec.vehicle_available = Vehicle.search_count(
+                [("operational_state", "=", "available")])
+            rec.vehicle_on_mission = Vehicle.search_count(
+                [("operational_state", "=", "on_mission")])
+            rec.vehicle_immobilized = Vehicle.search_count(
+                [("operational_state", "=", "immobilized")])
+            rec.mission_active = Mission.search_count(
+                [("state", "in", ["ongoing", "late"])])
+            rec.mission_done = Mission.search_count([("state", "=", "done")])
+            rec.mission_late = Mission.search_count([("state", "=", "late")])
+            rec.equipment_total = Equipment.search_count([])
+            rec.equipment_installed = Equipment.search_count([("state", "=", "installed")])
+            rec.equipment_in_stock = Equipment.search_count([("state", "=", "stock")])
+            rec.consumable_low_stock_count = sum(
+                1 for item in Consumable.search([("active", "=", True)])
+                if item.stock_qty < item.min_stock)
+            rec.consumable_month_cost = sum(month_moves.mapped("total_cost"))
+            rec.sync_pending_count = Sync.search_count([("status", "=", "pending")])
+            rec.sync_error_count = Sync.search_count([("status", "=", "error")])
