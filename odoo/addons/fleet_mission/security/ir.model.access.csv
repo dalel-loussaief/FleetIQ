@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_mission_manager,mission manager,model_fleet_mission,fleet.fleet_group_manager,1,1,1,1
+access_mission_officer,mission officer,model_fleet_mission,fleet.fleet_group_user,1,1,1,0
+access_mission_analyst,mission analyst,model_fleet_mission,base.group_user,1,0,0,0
+access_incident_manager,incident manager,model_fleet_incident,fleet.fleet_group_manager,1,1,1,1
+access_incident_officer,incident officer,model_fleet_incident,fleet.fleet_group_user,1,1,1,0
+access_incident_analyst,incident analyst,model_fleet_incident,base.group_user,1,0,0,0

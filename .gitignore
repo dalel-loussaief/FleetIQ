@@ -67,3 +67,6 @@ bigdata/data/*.jsonl
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# remove igonore from file oddo/addons/fleet_misson/secuirity/ir.model.access.csv
+!odoo/addons/fleet_mission/security/ir.model.access.csv
