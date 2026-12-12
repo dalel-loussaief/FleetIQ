@@ -42,7 +42,11 @@
         <field name="install_date"/>
         <field name="next_inspection_date"/>
         <field name="purchase_cost"/>
-        <field name="state" widget="badge"/>
+        <field name="state" widget="badge"
+               decoration-success="state == 'installed'"
+               decoration-info="state == 'stock'"
+               decoration-warning="state == 'maintenance'"
+               decoration-primary="state == 'scrapped'"/>
       </tree>
     </field>
   </record>
@@ -96,7 +100,9 @@
                 <tree>
                   <field name="date"/>
                   <field name="consumable_id"/>
-                  <field name="move_type"/>
+                  <field name="move_type" widget="badge"
+                         decoration-success="move_type == 'in'"
+                         decoration-warning="move_type == 'out'"/>
                   <field name="quantity"/>
                   <field name="total_cost"/>
                   <field name="mission_id"/>
@@ -107,10 +113,16 @@
             <page string="Synchronisation">
               <field name="sync_log_ids" readonly="1">
                 <tree>
-                  <field name="direction"/>
+                  <field name="direction" widget="badge"
+                         decoration-info="direction == 'out'"
+                         decoration-primary="direction == 'in'"/>
                   <field name="resource_type"/>
                   <field name="event_id"/>
-                  <field name="status" widget="badge"/>
+                  <field name="status" widget="badge"
+                         decoration-success="status == 'ack'"
+                         decoration-info="status == 'sent'"
+                         decoration-warning="status == 'pending'"
+                         decoration-danger="status == 'error'"/>
                   <field name="sent_at"/>
                   <field name="retry_count"/>
                   <field name="error_message"/>
@@ -177,7 +189,11 @@
       <tree decoration-danger="stock_qty &lt; min_stock">
         <field name="ref"/>
         <field name="name"/>
-        <field name="category"/>
+        <field name="category" widget="badge"
+               decoration-warning="category == 'fuel'"
+               decoration-info="category == 'oil'"
+               decoration-primary="category == 'tire' or category == 'part' or category == 'other'"
+               decoration-success="category == 'tool'"/>
         <field name="uom"/>
         <field name="unit_cost"/>
         <field name="min_stock"/>
@@ -217,7 +233,9 @@
               <field name="move_ids" readonly="1">
                 <tree>
                   <field name="date"/>
-                  <field name="move_type"/>
+                  <field name="move_type" widget="badge"
+                         decoration-success="move_type == 'in'"
+                         decoration-warning="move_type == 'out'"/>
                   <field name="quantity"/>
                   <field name="unit_cost"/>
                   <field name="total_cost"/>
@@ -242,7 +260,9 @@
         <field name="date"/>
         <field name="name"/>
         <field name="consumable_id"/>
-        <field name="move_type"/>
+        <field name="move_type" widget="badge"
+               decoration-success="move_type == 'in'"
+               decoration-warning="move_type == 'out'"/>
         <field name="quantity"/>
         <field name="unit_cost"/>
         <field name="total_cost" sum="Total"/>
@@ -294,11 +314,17 @@
     <field name="arch" type="xml">
       <tree decoration-danger="status == 'error'" decoration-muted="status == 'pending'">
         <field name="sent_at"/>
-        <field name="direction"/>
+        <field name="direction" widget="badge"
+               decoration-info="direction == 'out'"
+               decoration-primary="direction == 'in'"/>
         <field name="resource_type"/>
         <field name="record_ref"/>
         <field name="event_id"/>
-        <field name="status" widget="badge"/>
+        <field name="status" widget="badge"
+               decoration-success="status == 'ack'"
+               decoration-info="status == 'sent'"
+               decoration-warning="status == 'pending'"
+               decoration-danger="status == 'error'"/>
         <field name="retry_count"/>
         <field name="error_message"/>
       </tree>
@@ -336,6 +362,53 @@
           </group>
         </sheet>
       </form>
+    </field>
+  </record>
+
+  <!-- ======================================= ANALYSES (graph / pivot) -->
+  <record id="view_mission_graph" model="ir.ui.view">
+    <field name="name">fleet.mission.graph</field>
+    <field name="model">fleet.mission</field>
+    <field name="arch" type="xml">
+      <graph type="bar" stacked="0" sample="0">
+        <field name="state"/>
+        <field name="amount_total" type="measure"/>
+      </graph>
+    </field>
+  </record>
+
+  <record id="view_mission_pivot" model="ir.ui.view">
+    <field name="name">fleet.mission.pivot</field>
+    <field name="model">fleet.mission</field>
+    <field name="arch" type="xml">
+      <pivot sample="0">
+        <field name="client_id" type="row"/>
+        <field name="state" type="col"/>
+        <field name="amount_total" type="measure"/>
+      </pivot>
+    </field>
+  </record>
+
+  <record id="view_consumable_move_graph" model="ir.ui.view">
+    <field name="name">fleet.consumable.move.graph</field>
+    <field name="model">fleet.consumable.move</field>
+    <field name="arch" type="xml">
+      <graph type="bar" stacked="0" sample="0">
+        <field name="date" interval="month"/>
+        <field name="total_cost" type="measure"/>
+      </graph>
+    </field>
+  </record>
+
+  <record id="view_consumable_move_pivot" model="ir.ui.view">
+    <field name="name">fleet.consumable.move.pivot</field>
+    <field name="model">fleet.consumable.move</field>
+    <field name="arch" type="xml">
+      <pivot sample="0">
+        <field name="consumable_id" type="row"/>
+        <field name="date" interval="month" type="col"/>
+        <field name="total_cost" type="measure"/>
+      </pivot>
     </field>
   </record>
 
@@ -447,7 +520,11 @@
               <field name="serial_number"/>
               <field name="install_date"/>
               <field name="next_inspection_date"/>
-              <field name="state"/>
+              <field name="state" widget="badge"
+                     decoration-success="state == 'installed'"
+                     decoration-info="state == 'stock'"
+                     decoration-warning="state == 'maintenance'"
+                     decoration-primary="state == 'scrapped'"/>
             </tree>
           </field>
           <separator string="Consommations"/>
@@ -455,7 +532,9 @@
             <tree>
               <field name="date"/>
               <field name="consumable_id"/>
-              <field name="move_type"/>
+              <field name="move_type" widget="badge"
+                     decoration-success="move_type == 'in'"
+                     decoration-warning="move_type == 'out'"/>
               <field name="quantity"/>
               <field name="total_cost"/>
               <field name="mission_id"/>
@@ -463,6 +542,21 @@
             </tree>
           </field>
         </page>
+      </xpath>
+    </field>
+  </record>
+
+  <!-- ======================================= LISTE VÉHICULES (chips) -->
+  <record id="view_vehicle_tree_fleet_equipment" model="ir.ui.view">
+    <field name="name">fleet.vehicle.tree.fleet_equipment</field>
+    <field name="model">fleet.vehicle</field>
+    <field name="inherit_id" ref="fleet.fleet_vehicle_view_tree"/>
+    <field name="arch" type="xml">
+      <xpath expr="//field[@name='license_plate']" position="after">
+        <field name="operational_state" widget="badge"
+               decoration-success="operational_state == 'available'"
+               decoration-info="operational_state == 'on_mission'"
+               decoration-danger="operational_state == 'immobilized'"/>
       </xpath>
     </field>
   </record>
@@ -483,7 +577,9 @@
             <tree editable="bottom">
               <field name="date"/>
               <field name="consumable_id"/>
-              <field name="move_type"/>
+              <field name="move_type" widget="badge"
+                     decoration-success="move_type == 'in'"
+                     decoration-warning="move_type == 'out'"/>
               <field name="quantity"/>
               <field name="unit_cost"/>
               <field name="total_cost" readonly="1"/>
@@ -540,7 +636,9 @@
               <tree>
                 <field name="date"/>
                 <field name="consumable_id"/>
-                <field name="move_type"/>
+                <field name="move_type" widget="badge"
+                       decoration-success="move_type == 'in'"
+                       decoration-warning="move_type == 'out'"/>
                 <field name="quantity"/>
                 <field name="total_cost"/>
               </tree>
@@ -559,7 +657,9 @@
       <xpath expr="//field[@name='state']" position="after">
         <field name="client_id"/>
         <field name="amount_total" sum="Total TTC"/>
-        <field name="invoice_state" widget="badge"/>
+        <field name="invoice_state" widget="badge"
+               decoration-success="invoice_state == 'validated'"
+               decoration-warning="invoice_state == 'draft'"/>
         <field name="currency_id" invisible="1"/>
       </xpath>
     </field>
@@ -578,7 +678,9 @@
         <field name="amount_untaxed" sum="Total HT"/>
         <field name="amount_tax" sum="TVA"/>
         <field name="amount_total" sum="Total TTC"/>
-        <field name="invoice_state" widget="badge"/>
+        <field name="invoice_state" widget="badge"
+               decoration-success="invoice_state == 'validated'"
+               decoration-warning="invoice_state == 'draft'"/>
         <field name="currency_id" invisible="1"/>
       </tree>
     </field>
@@ -638,6 +740,25 @@
     <field name="target">current</field>
   </record>
 
+  <!-- Tableau de bord graphique (action client OWL + Chart.js) -->
+  <record id="action_dashboard_charts" model="ir.actions.client">
+    <field name="name">Tableau de bord</field>
+    <field name="tag">fleet_equipment.dashboard</field>
+  </record>
+
+  <record id="action_mission_analysis" model="ir.actions.act_window">
+    <field name="name">Analyse des missions</field>
+    <field name="res_model">fleet.mission</field>
+    <field name="view_mode">graph,pivot,tree,form</field>
+  </record>
+
+  <record id="action_consumable_cost_analysis" model="ir.actions.act_window">
+    <field name="name">Analyse des coûts</field>
+    <field name="res_model">fleet.consumable.move</field>
+    <field name="view_mode">graph,pivot,tree,form</field>
+    <field name="domain">[("move_type", "=", "out")]</field>
+  </record>
+
   <!-- ========================================================= MENUS -->
   <menuitem id="menu_equipment_root" name="Matériel &amp; Consommables" sequence="50"/>
   <menuitem id="menu_equipment" name="Matériels / équipements"
@@ -653,12 +774,12 @@
   <menuitem id="menu_sync_log" name="Synchronisation"
             parent="menu_equipment_root" action="action_sync_log" sequence="60"/>
   <menuitem id="menu_dashboard" name="Tableau de bord"
-            parent="menu_equipment_root" action="action_dashboard" sequence="70"/>
+            parent="menu_equipment_root" action="action_dashboard_charts" sequence="70"/>
 
   <!-- Point d'entrée unique FleetIQ : vue consolidée des données ERP -->
   <menuitem id="menu_fleetiq_root" name="FleetIQ" sequence="1"/>
   <menuitem id="menu_fleetiq_dashboard" name="Tableau de bord"
-            parent="menu_fleetiq_root" action="action_dashboard" sequence="1"/>
+            parent="menu_fleetiq_root" action="action_dashboard_charts" sequence="1"/>
   <menuitem id="menu_fleetiq_vehicles" name="Véhicules"
             parent="menu_fleetiq_root" action="fleet.fleet_vehicle_action" sequence="10"/>
   <menuitem id="menu_fleetiq_missions" name="Missions"
@@ -675,4 +796,8 @@
             parent="menu_fleetiq_root" action="action_consumable_move" sequence="60"/>
   <menuitem id="menu_fleetiq_sync" name="Synchronisation Big Data"
             parent="menu_fleetiq_root" action="action_sync_log" sequence="70"/>
+  <menuitem id="menu_fleetiq_mission_analysis" name="Analyse des missions"
+            parent="menu_fleetiq_root" action="action_mission_analysis" sequence="80"/>
+  <menuitem id="menu_fleetiq_cost_analysis" name="Analyse des coûts"
+            parent="menu_fleetiq_root" action="action_consumable_cost_analysis" sequence="90"/>
 </odoo>

@@ -6,6 +6,8 @@ Ce module complète ``fleet_mission`` sans modifier les objets standard
 
 from datetime import timedelta
 
+from dateutil.relativedelta import relativedelta
+
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -491,6 +493,203 @@ class FleetDashboard(models.Model):
             rec.sync_sent_count = Sync.search_count([("status", "=", "sent")])
             rec.sync_ack_count = Sync.search_count([("status", "=", "ack")])
             rec.sync_error_count = Sync.search_count([("status", "=", "error")])
+
+    # ------------------------------------------------------ API graphiques
+    @api.model
+    def get_dashboard_data(self):
+        """Charge en une requête les KPI et séries utilisés par le dashboard.
+
+        Méthode volontairement descriptive (aucune prédiction) : comptages par
+        état, coûts réels et chiffre d'affaires facturé sur les 6 derniers mois.
+        """
+        Vehicle = self.env["fleet.vehicle"]
+        Mission = self.env["fleet.mission"]
+        Incident = self.env["fleet.incident"]
+        Equipment = self.env["fleet.equipment"]
+        Consumable = self.env["fleet.consumable"]
+        Move = self.env["fleet.consumable.move"]
+        Sync = self.env["fleet.sync.log"]
+
+        today = fields.Date.context_today(self)
+        month_starts = [
+            today.replace(day=1) - relativedelta(months=offset)
+            for offset in range(5, -1, -1)
+        ]
+        month_labels = [day.strftime("%m/%Y") for day in month_starts]
+        cost_by_month = {day.strftime("%Y-%m"): 0.0 for day in month_starts}
+        revenue_by_month = {day.strftime("%Y-%m"): 0.0 for day in month_starts}
+
+        period_start = fields.Datetime.to_string(
+            fields.Datetime.to_datetime(month_starts[0]))
+        out_moves = Move.search([
+            ("move_type", "=", "out"),
+            ("date", ">=", period_start),
+        ])
+        for move in out_moves:
+            key = move.date.strftime("%Y-%m") if move.date else False
+            if key in cost_by_month:
+                cost_by_month[key] += move.total_cost
+
+        invoiced = Mission.search([
+            ("invoice_state", "=", "validated"),
+            ("invoice_date", ">=", month_starts[0]),
+        ])
+        for mission in invoiced:
+            if mission.invoice_date:
+                key = mission.invoice_date.strftime("%Y-%m")
+                if key in revenue_by_month:
+                    revenue_by_month[key] += mission.amount_total
+
+        # ---- comptages par état
+        fleet_keys = ["available", "on_mission", "immobilized"]
+        fleet_values = [Vehicle.search_count([("operational_state", "=", key)])
+                        for key in fleet_keys]
+
+        mission_keys = ["planned", "ongoing", "late", "done", "cancelled"]
+        mission_labels = dict(Mission._fields["state"].selection)
+        mission_values = [Mission.search_count([("state", "=", key)])
+                          for key in mission_keys]
+
+        incident_keys = ["delay", "breakdown", "accident", "other"]
+        incident_labels = dict(Incident._fields["type"].selection)
+        incident_values = [Incident.search_count([("type", "=", key)])
+                           for key in incident_keys]
+
+        equipment_keys = ["stock", "installed", "maintenance", "scrapped"]
+        equipment_labels = dict(Equipment._fields["state"].selection)
+        equipment_values = [Equipment.search_count([("state", "=", key)])
+                            for key in equipment_keys]
+
+        sync_keys = ["pending", "sent", "ack", "error"]
+        sync_labels = dict(Sync._fields["status"].selection)
+        sync_values = [Sync.search_count([("status", "=", key)])
+                       for key in sync_keys]
+
+        # ---- top 5 véhicules par coût de consommables
+        vehicle_costs = {}
+        for move in Move.search([("move_type", "=", "out"),
+                                 ("vehicle_id", "!=", False)]):
+            vehicle_costs[move.vehicle_id] = (
+                vehicle_costs.get(move.vehicle_id, 0.0) + move.total_cost)
+        top_vehicles = sorted(vehicle_costs.items(), key=lambda item: item[1],
+                              reverse=True)[:5]
+
+        # ---- dernières missions
+        recent = Mission.search([], order="planned_start desc", limit=8)
+        recent_missions = []
+        for mission in recent:
+            recent_missions.append({
+                "id": mission.id,
+                "name": mission.name,
+                "vehicle": mission.vehicle_id.display_name or "",
+                "destination": mission.destination or "",
+                "client": mission.client_id.display_name or "",
+                "state_key": mission.state,
+                "state_label": mission_labels.get(mission.state, mission.state),
+                "amount": mission.amount_total,
+            })
+
+        currency = self.env.company.currency_id
+        month_cost_values = [round(cost_by_month[d.strftime("%Y-%m")], 2)
+                             for d in month_starts]
+        month_revenue_values = [round(revenue_by_month[d.strftime("%Y-%m")], 2)
+                                for d in month_starts]
+
+        vehicle_total = sum(fleet_values)
+        mission_total = sum(mission_values)
+        revenue_total = round(sum(
+            Mission.search([("invoice_state", "=", "validated")]).mapped("amount_total")), 2)
+        invoiced_count = Mission.search_count([("invoice_state", "=", "validated")])
+        pending_invoice = Mission.search_count([("invoice_state", "=", "draft")])
+        low_stock = sum(1 for item in Consumable.search([("active", "=", True)])
+                        if item.stock_qty < item.min_stock)
+        stock_value = sum(
+            item.stock_qty * item.unit_cost
+            for item in Consumable.search([("active", "=", True)]))
+        month_cost = month_cost_values[-1] if month_cost_values else 0.0
+
+        kpis = [
+            {"key": "vehicles", "label": _("Véhicules"), "value": vehicle_total,
+             "format": "int", "icon": "fa-truck", "tone": "primary",
+             "hint": _("%(a)s disponibles · %(b)s en mission") % {
+                 "a": fleet_values[0], "b": fleet_values[1]}},
+            {"key": "missions", "label": _("Missions"), "value": mission_total,
+             "format": "int", "icon": "fa-road", "tone": "info",
+             "hint": _("%(a)s en cours · %(b)s en retard") % {
+                 "a": mission_values[1], "b": mission_values[2]}},
+            {"key": "revenue", "label": _("CA facturé"), "value": revenue_total,
+             "format": "money", "icon": "fa-line-chart", "tone": "success",
+             "hint": _("%(a)s factures validées · %(b)s à facturer") % {
+                 "a": invoiced_count, "b": pending_invoice}},
+            {"key": "costs", "label": _("Coûts consommables"), "value": month_cost,
+             "format": "money", "icon": "fa-cubes", "tone": "warning",
+             "hint": _("Consommations du mois en cours")},
+            {"key": "incidents", "label": _("Incidents"), "value": sum(incident_values),
+             "format": "int", "icon": "fa-exclamation-triangle", "tone": "danger",
+             "hint": _("%(a)s pannes · %(b)s accidents") % {
+                 "a": incident_values[1], "b": incident_values[2]}},
+            {"key": "low_stock", "label": _("Alertes stock"), "value": low_stock,
+             "format": "int", "icon": "fa-archive", "tone": "warning",
+             "hint": _("Valeur du stock : %s") % self._format_money(stock_value, currency)},
+            {"key": "sync_errors", "label": _("Erreurs de synchro"), "value": sync_values[3],
+             "format": "int", "icon": "fa-refresh", "tone": "danger",
+             "hint": _("%(a)s en attente · %(b)s confirmées") % {
+                 "a": sync_values[0], "b": sync_values[2]}},
+        ]
+
+        return {
+            "currency": currency.symbol or "",
+            "kpis": kpis,
+            "charts": {
+                "fleet": {
+                    "keys": fleet_keys,
+                    "labels": [_("Disponibles"), _("En mission"), _("Immobilisés")],
+                    "values": fleet_values,
+                },
+                "missions": {
+                    "keys": mission_keys,
+                    "labels": [mission_labels.get(key, key) for key in mission_keys],
+                    "values": mission_values,
+                },
+                "incidents": {
+                    "keys": incident_keys,
+                    "labels": [incident_labels.get(key, key) for key in incident_keys],
+                    "values": incident_values,
+                },
+                "equipment": {
+                    "keys": equipment_keys,
+                    "labels": [equipment_labels.get(key, key) for key in equipment_keys],
+                    "values": equipment_values,
+                },
+                "sync": {
+                    "keys": sync_keys,
+                    "labels": [sync_labels.get(key, key) for key in sync_keys],
+                    "values": sync_values,
+                },
+                "costs": {
+                    "labels": month_labels,
+                    "values": month_cost_values,
+                },
+                "revenue": {
+                    "labels": month_labels,
+                    "values": month_revenue_values,
+                },
+                "top_vehicles": {
+                    "labels": [vehicle.name for vehicle, _cost in top_vehicles],
+                    "values": [round(cost, 2) for _vehicle, cost in top_vehicles],
+                },
+            },
+            "recent_missions": recent_missions,
+        }
+
+    @api.model
+    def _format_money(self, value, currency):
+        """Petit formatage localisé pour les textes d'aide des KPI."""
+        try:
+            from odoo.tools.misc import formatLang
+            return formatLang(self.env, value, currency_obj=currency)
+        except Exception:  # pragma: no cover - garde-fou d'affichage
+            return ("%.2f %s" % (value or 0.0, currency.symbol or "")).strip()
 
     def action_refresh(self):
         """Force le recalcul des indicateurs et rouvre la fiche."""

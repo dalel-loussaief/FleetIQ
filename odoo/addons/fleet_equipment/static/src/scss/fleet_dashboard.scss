@@ -1,0 +1,380 @@
+// FleetIQ — tableau de bord graphique.
+// Styles volontairement scopés sous .o_fleetiq_dashboard pour ne pas toucher
+// au thème Odoo global.
+
+.o_fleetiq_dashboard {
+    --fq-surface: #ffffff;
+    --fq-surface-muted: #f7f8fa;
+    --fq-border: #e5e8ee;
+    --fq-text: #2b3441;
+    --fq-text-muted: #7b8797;
+    --fq-accent: #3b6fb6;
+    --fq-radius: 14px;
+
+    height: 100%;
+    overflow-y: auto;
+    padding: 1.5rem 1.75rem 2.25rem;
+    color: var(--fq-text);
+    background: #f4f6f9;
+
+    // ------------------------------------------------------------- en-tête
+    .o_fq_header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 1.35rem;
+    }
+
+    .o_fq_title {
+        margin: 0 0 0.25rem;
+        font-size: 1.5rem;
+        font-weight: 600;
+        color: var(--fq-text);
+    }
+
+    .o_fq_subtitle {
+        margin: 0;
+        max-width: 46rem;
+        font-size: 0.86rem;
+        color: var(--fq-text-muted);
+    }
+
+    .o_fq_actions {
+        display: flex;
+        align-items: center;
+        gap: 0.9rem;
+    }
+
+    .o_fq_updated {
+        font-size: 0.78rem;
+        color: var(--fq-text-muted);
+        white-space: nowrap;
+
+        .fa {
+            margin-right: 0.25rem;
+        }
+    }
+
+    .o_fq_refresh {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        background: var(--fq-accent);
+        border-color: var(--fq-accent);
+
+        &:hover,
+        &:focus {
+            background: darken(#3b6fb6, 7%);
+            border-color: darken(#3b6fb6, 7%);
+        }
+    }
+
+    // ------------------------------------------------------------- alertes
+    .o_fq_alert {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.8rem 1rem;
+        margin-bottom: 1.25rem;
+        font-size: 0.86rem;
+        color: #8f2c1c;
+        background: #fbeae7;
+        border: 1px solid #f3cdc6;
+        border-radius: 10px;
+    }
+
+    .o_fq_alert_detail {
+        font-family: monospace;
+        font-size: 0.78rem;
+        opacity: 0.85;
+    }
+
+    .o_fq_loading {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        min-height: 14rem;
+        color: var(--fq-text-muted);
+    }
+
+    // ---------------------------------------------------------------- KPI
+    .o_fq_kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .o_fq_kpi {
+        position: relative;
+        display: flex;
+        align-items: flex-start;
+        gap: 0.85rem;
+        padding: 1rem 1.1rem;
+        overflow: hidden;
+        background: var(--fq-surface);
+        border: 1px solid var(--fq-border);
+        border-radius: var(--fq-radius);
+        box-shadow: 0 1px 2px rgba(28, 39, 56, 0.04);
+
+        &::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            width: 4px;
+            background: var(--fq-tone, var(--fq-accent));
+        }
+
+        &--primary {
+            --fq-tone: #3b6fb6;
+            --fq-tone-soft: #e8f0fb;
+        }
+
+        &--info {
+            --fq-tone: #7a3b8f;
+            --fq-tone-soft: #f2ebf6;
+        }
+
+        &--success {
+            --fq-tone: #2e7d6f;
+            --fq-tone-soft: #e6f3f0;
+        }
+
+        &--warning {
+            --fq-tone: #c98a1a;
+            --fq-tone-soft: #fbf2df;
+        }
+
+        &--danger {
+            --fq-tone: #c0442f;
+            --fq-tone-soft: #fbeae7;
+        }
+    }
+
+    .o_fq_kpi_icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        width: 2.6rem;
+        height: 2.6rem;
+        color: var(--fq-tone, var(--fq-accent));
+        background: var(--fq-tone-soft, #e8f0fb);
+        border-radius: 12px;
+        font-size: 1.05rem;
+    }
+
+    .o_fq_kpi_body {
+        min-width: 0;
+    }
+
+    .o_fq_kpi_label {
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        color: var(--fq-text-muted);
+    }
+
+    .o_fq_kpi_value {
+        margin: 0.15rem 0 0.2rem;
+        font-size: 1.28rem;
+        font-weight: 700;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+        color: var(--fq-text);
+    }
+
+    .o_fq_kpi_hint {
+        font-size: 0.74rem;
+        line-height: 1.35;
+        color: var(--fq-text-muted);
+    }
+
+    // ------------------------------------------------------------ graphiques
+    .o_fq_grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1.25rem;
+        margin-bottom: 1.25rem;
+
+        @media (max-width: 991px) {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .o_fq_card {
+        display: flex;
+        flex-direction: column;
+        padding: 1rem 1.1rem 0.85rem;
+        background: var(--fq-surface);
+        border: 1px solid var(--fq-border);
+        border-radius: var(--fq-radius);
+        box-shadow: 0 1px 2px rgba(28, 39, 56, 0.04);
+    }
+
+    .o_fq_card--wide {
+        margin-bottom: 0.25rem;
+    }
+
+    .o_fq_card_header {
+        display: flex;
+        flex-direction: column;
+        gap: 0.15rem;
+        margin-bottom: 0.65rem;
+
+        h2 {
+            margin: 0;
+            font-size: 0.98rem;
+            font-weight: 600;
+            color: var(--fq-text);
+        }
+    }
+
+    .o_fq_card_sub {
+        font-size: 0.76rem;
+        color: var(--fq-text-muted);
+    }
+
+    .o_fq_chart {
+        position: relative;
+        height: 255px;
+
+        &[data-total]::after {
+            content: attr(data-total);
+            position: absolute;
+            top: 41%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: var(--fq-text);
+            pointer-events: none;
+        }
+    }
+
+    // --------------------------------------------------------------- tableau
+    .o_fq_table_wrap {
+        overflow-x: auto;
+    }
+
+    .o_fq_table {
+        width: 100%;
+        margin: 0;
+        border-collapse: collapse;
+        font-size: 0.84rem;
+
+        th {
+            padding: 0.5rem 0.55rem;
+            font-size: 0.7rem;
+            font-weight: 600;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            text-align: left;
+            white-space: nowrap;
+            color: var(--fq-text-muted);
+            border-bottom: 1px solid var(--fq-border);
+        }
+
+        td {
+            padding: 0.6rem 0.55rem;
+            vertical-align: middle;
+            border-bottom: 1px solid #eef0f4;
+            color: var(--fq-text);
+        }
+
+        tbody tr:last-child td {
+            border-bottom: 0;
+        }
+
+        tbody tr:hover {
+            background: var(--fq-surface-muted);
+        }
+    }
+
+    .o_fq_strong {
+        font-weight: 600;
+    }
+
+    .o_fq_num {
+        text-align: right;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .o_fq_empty {
+        padding: 1.5rem 0.5rem;
+        text-align: center;
+        color: var(--fq-text-muted);
+    }
+
+    // --------------------------------------------------------------- badges
+    .o_fq_badge {
+        display: inline-block;
+        padding: 0.15rem 0.55rem;
+        font-size: 0.72rem;
+        font-weight: 600;
+        white-space: nowrap;
+        border-radius: 999px;
+        color: #55606f;
+        background: #eef1f5;
+
+        &--available,
+        &--done,
+        &--installed,
+        &--ack {
+            color: #1f645a;
+            background: #e0f1ec;
+        }
+
+        &--on_mission,
+        &--ongoing,
+        &--sent,
+        &--stock {
+            color: #2b5a96;
+            background: #e4eefb;
+        }
+
+        &--late,
+        &--immobilized,
+        &--error,
+        &--breakdown {
+            color: #a2321f;
+            background: #fbe4e0;
+        }
+
+        &--planned,
+        &--pending,
+        &--delay,
+        &--maintenance {
+            color: #8a5c0c;
+            background: #fbf0d8;
+        }
+
+        &--accident {
+            color: #6a2f7d;
+            background: #f1e6f6;
+        }
+
+        &--cancelled,
+        &--scrapped,
+        &--other {
+            color: #5b6572;
+            background: #eef1f5;
+        }
+    }
+
+    .o_fq_footnote {
+        margin: 1.1rem 0 0;
+        font-size: 0.76rem;
+        line-height: 1.5;
+        color: var(--fq-text-muted);
+    }
+}

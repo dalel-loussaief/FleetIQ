@@ -20,6 +20,13 @@ GPS brutes restent dans MongoDB, les références VEH-/EQ-/CONS- restent cohére
         "views/views.xml",
         "report/report_mission_invoice.xml",
     ],
+    "assets": {
+        "web.assets_backend": [
+            "fleet_equipment/static/src/scss/fleet_dashboard.scss",
+            "fleet_equipment/static/src/xml/fleet_dashboard.xml",
+            "fleet_equipment/static/src/js/fleet_dashboard.js",
+        ],
+    },
     "installable": True,
     "application": True,
 }
