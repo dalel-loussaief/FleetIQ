@@ -49,6 +49,8 @@ export class FleetLiveMap extends Component {
         this.map = null;
         this.markers = {};
         this.trail = null;
+        this.startMarker = null;
+        this.liveMarker = null;
         this.timer = null;
         this._fitted = false;
 
@@ -112,10 +114,7 @@ export class FleetLiveMap extends Component {
 
     cleanup() {
         this.stopTimer();
-        if (this.trail) {
-            this.trail.remove();
-            this.trail = null;
-        }
+        this.clearTrail();
         for (const marker of Object.values(this.markers)) {
             marker.remove();
         }
@@ -162,10 +161,6 @@ export class FleetLiveMap extends Component {
                 throw new Error(result.error || _t("Historique indisponible"));
             }
             this.drawTrail(result.points || []);
-            const vehicle = this.state.vehicles.find((item) => item.vehicle_ref === ref);
-            if (vehicle && vehicle.latitude != null && this.map) {
-                this.map.panTo([vehicle.latitude, vehicle.longitude], { animate: true });
-            }
         } catch (error) {
             this.state.trailError = error.message || String(error);
         } finally {
@@ -302,6 +297,7 @@ export class FleetLiveMap extends Component {
                 delete this.markers[ref];
             }
         }
+        this.updateLiveMarker();
         if (!this._fitted) {
             const points = visible
                 .filter((vehicle) => vehicle.latitude != null && vehicle.longitude != null)
@@ -313,36 +309,154 @@ export class FleetLiveMap extends Component {
         }
     }
 
+    currentVehicle() {
+        return this.state.vehicles.find(
+            (item) => item.vehicle_ref === this.state.selected
+        );
+    }
+
+    clearTrail() {
+        if (this.trail) {
+            this.trail.remove();
+            this.trail = null;
+        }
+        if (this.startMarker) {
+            this.startMarker.remove();
+            this.startMarker = null;
+        }
+        if (this.liveMarker) {
+            this.liveMarker.remove();
+            this.liveMarker = null;
+        }
+    }
+
+    updateLiveMarker() {
+        if (!this.liveMarker) {
+            return;
+        }
+        const vehicle = this.currentVehicle();
+        if (vehicle && vehicle.latitude != null && vehicle.longitude != null) {
+            this.liveMarker.setLatLng([vehicle.latitude, vehicle.longitude]);
+            this.liveMarker.setTooltipContent(
+                `${escapeHtml(vehicle.vehicle_ref)} · en direct`
+            );
+        } else if (vehicle) {
+            this.liveMarker.setTooltipContent(
+                `${escapeHtml(vehicle.vehicle_ref)} · dernière position`
+            );
+        }
+    }
+
     drawTrail(points) {
         const L = globalThis.L;
         if (!this.map || !L) {
             return;
         }
-        if (this.trail) {
-            this.trail.remove();
-            this.trail = null;
-        }
-        const coords = (points || [])
-            .map((point) => [point.latitude, point.longitude])
-            .filter(([lat, lng]) => lat != null && lng != null);
+        this.clearTrail();
+
+        // Le connecteur renvoie l'historique du plus récent au plus ancien :
+        // on le remet dans l'ordre chronologique pour placer le départ au bon endroit.
+        const ordered = (points || [])
+            .slice()
+            .reverse()
+            .filter((point) => point.latitude != null && point.longitude != null);
+        const coords = ordered.map((point) => [point.latitude, point.longitude]);
+        const vehicle = this.currentVehicle();
+        const hasLivePosition =
+            vehicle && vehicle.latitude != null && vehicle.longitude != null;
+        const liveLatLng = hasLivePosition
+            ? [vehicle.latitude, vehicle.longitude]
+            : coords[coords.length - 1] || null;
+
         if (coords.length > 1) {
-            this.trail = L.polyline(coords, {
-                color: "#3b6fb6",
-                weight: 3,
-                opacity: 0.72,
-                dashArray: "6 6",
-            }).addTo(this.map);
-            this.map.fitBounds(coords, { padding: [36, 36], maxZoom: 14 });
+            const casing = L.polyline(coords, {
+                color: "#d93025",
+                weight: 14,
+                opacity: 0.2,
+                lineCap: "round",
+                lineJoin: "round",
+                interactive: false,
+            });
+            const route = L.polyline(coords, {
+                color: "#e53935",
+                weight: 5,
+                opacity: 0.92,
+                lineCap: "round",
+                lineJoin: "round",
+                interactive: false,
+            });
+            this.trail = L.layerGroup([casing, route]).addTo(this.map);
+        }
+
+        if (coords.length > 1) {
+            const startIcon = L.divIcon({
+                className: "o_fq_route_icon",
+                html: '<div class="o_fq_route_pin o_fq_route_pin--start">A</div>',
+                iconSize: [26, 26],
+                iconAnchor: [13, 13],
+            });
+            this.startMarker = L.marker(coords[0], {
+                icon: startIcon,
+                interactive: false,
+                zIndexOffset: 400,
+            })
+                .addTo(this.map)
+                .bindTooltip(_t("Départ"), {
+                    permanent: true,
+                    direction: "bottom",
+                    offset: [0, 9],
+                    className: "o_fq_map_label",
+                });
+        }
+
+        if (liveLatLng) {
+            const liveIcon = L.divIcon({
+                className: "o_fq_route_icon",
+                html:
+                    '<div class="o_fq_live_pin">' +
+                    '<span class="o_fq_live_pin_dot">' +
+                    '<i class="fa fa-location-arrow"></i>' +
+                    "</span>" +
+                    "</div>",
+                iconSize: [34, 34],
+                iconAnchor: [17, 17],
+            });
+            const liveLabel = hasLivePosition
+                ? "en direct"
+                : "dernière position";
+            this.liveMarker = L.marker(liveLatLng, {
+                icon: liveIcon,
+                interactive: false,
+                zIndexOffset: 700,
+            })
+                .addTo(this.map)
+                .bindTooltip(
+                    `${escapeHtml(this.state.selected || "")} · ${liveLabel}`,
+                    {
+                        permanent: true,
+                        direction: "top",
+                        offset: [0, -12],
+                        className: "o_fq_map_label o_fq_map_label--live",
+                    }
+                );
+            this.updateLiveMarker();
+        }
+
+        if (coords.length) {
+            const bounds = coords.slice();
+            if (liveLatLng) {
+                bounds.push(liveLatLng);
+            }
+            this.map.fitBounds(bounds, { padding: [42, 42], maxZoom: 15 });
+        } else if (liveLatLng) {
+            this.map.setView(liveLatLng, Math.max(this.map.getZoom(), 14));
         }
     }
 
     clearSelection() {
         this.state.selected = null;
         this.state.trailError = null;
-        if (this.trail) {
-            this.trail.remove();
-            this.trail = null;
-        }
+        this.clearTrail();
         this._fitted = false;
         this.draw();
         if (this.props.onClearSelection) {
