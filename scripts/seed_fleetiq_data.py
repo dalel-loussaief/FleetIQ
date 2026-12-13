@@ -20,8 +20,7 @@ company = env.company
 demo_company_details = (
     "<p>FleetIQ<br/>"
     "12 rue du Lac<br/>"
-    "1000 Tunis<br/>"
-    "Tunisie</p>"
+    "1000 Tunis</p>"
 )
 if company.name == "My Company":
     country = env.ref("base.tn", raise_if_not_found=False)
@@ -50,7 +49,9 @@ if company.name == "My Company":
                     [("currency_id", "=", usd.id)]).write({"currency_id": tnd.id})
                 env["fleet.dashboard"].search(
                     [("currency_id", "=", usd.id)]).write({"currency_id": tnd.id})
-elif company.name == "FleetIQ" and "My Company" in str(company.company_details or ""):
+elif company.name == "FleetIQ" and any(
+        marker in str(company.company_details or "")
+        for marker in ("My Company", "Tunisie")):
     # Répare les bases créées avant la mise à jour de l'en-tête société.
     company.company_details = demo_company_details
 
@@ -60,6 +61,122 @@ def find_or_create(model, domain, vals):
     if rec:
         return rec
     return env[model].create(vals)
+
+
+# ---------------------------------------------------------------- réparation UTF-8
+# Les premiers imports via PowerShell pouvaient remplacer les accents par "??".
+# On répare les données de démonstration par leurs identifiants stables.
+tunisia = env.ref("base.tn", raise_if_not_found=False)
+
+clients_data = [
+    ("Société Alpha", "Tunis", "1000", "12 rue du Lac", "TN123456789",
+     "+216 71 123 456", "contact@societe-alpha.tn"),
+    ("Société Beta", "Sfax", "3000", "8 avenue Habib Bourguiba", "TN987654321",
+     "+216 74 234 567", "contact@societe-beta.tn"),
+    ("Société Gamma", "Sousse", "4000", "25 rue de la Corniche", "TN456789123",
+     "+216 73 345 678", "contact@societe-gamma.tn"),
+    ("Société Delta", "Bizerte", "7000", "3 rue du Port", "TN321654987",
+     "+216 72 456 789", "contact@societe-delta.tn"),
+]
+
+for name, city, zip_code, street, vat, phone, email in clients_data:
+    partner = env["res.partner"].search([("vat", "=", vat)], limit=1)
+    if partner:
+        values = {
+            "name": name,
+            "is_company": True,
+            "street": street,
+            "city": city,
+            "zip": zip_code,
+            "phone": phone,
+            "email": email,
+        }
+        if tunisia:
+            values["country_id"] = tunisia.id
+        partner.write(values)
+
+mission_name_repairs = {
+    "Transfert Sfax-Gab??s": ("Transfert Sfax-Gabès", "Gabès"),
+    "Tourn??e Nabeul": ("Tournée Nabeul", None),
+    "Tourn??e Cap Bon": ("Tournée Cap Bon", None),
+}
+for old_name, (new_name, destination) in mission_name_repairs.items():
+    mission = env["fleet.mission"].search([("name", "=", old_name)], limit=1)
+    if mission:
+        values = {"name": new_name}
+        if destination:
+            values["destination"] = destination
+        mission.write(values)
+
+for mission in env["fleet.mission"].search([("origin", "=", "Gab??s")]):
+    mission.origin = "Gabès"
+for mission in env["fleet.mission"].search([("destination", "=", "Gab??s")]):
+    mission.destination = "Gabès"
+
+category_repairs = {
+    "CAT-GPS": {"description": "Boîtiers de géolocalisation et télématique."},
+    "CAT-TOOL": {"description": "Outillage embarqué et kits de sécurité."},
+    "CAT-ACCESS": {"description": "Accessoires véhicule et équipements divers."},
+}
+for code, values in category_repairs.items():
+    category = env["fleet.equipment.category"].search([("code", "=", code)], limit=1)
+    if category:
+        category.write(values)
+
+equipment_repairs = {
+    "EQ-005": {"name": "Kit sécurité-01"},
+    "EQ-008": {"name": "Support téléphone-01"},
+}
+for ref, values in equipment_repairs.items():
+    equipment = env["fleet.equipment"].search([("ref", "=", ref)], limit=1)
+    if equipment:
+        equipment.write(values)
+
+consumable_repairs = {
+    "CONS-004": {"name": "Filtre à huile"},
+}
+for ref, values in consumable_repairs.items():
+    consumable = env["fleet.consumable"].search([("ref", "=", ref)], limit=1)
+    if consumable:
+        consumable.write(values)
+
+incident_repairs = {
+    "Panne climatisation": {
+        "description": "Climatisation hors service pendant la tournée.",
+    },
+    "Accrochage parking": {
+        "description": "Rayure légère sur le pare-chocs arrière.",
+    },
+}
+for name, values in incident_repairs.items():
+    incident = env["fleet.incident"].search([("name", "=", name)], limit=1)
+    if incident:
+        incident.write(values)
+
+maintenance_repairs = {
+    "Vidange VEH-001": {
+        "description": "Vidange et remplacement du filtre à huile.",
+    },
+}
+for name, values in maintenance_repairs.items():
+    request = env["maintenance.request"].search([("name", "=", name)], limit=1)
+    if request:
+        request.write(values)
+
+plate_repairs = {
+    "VEH-001": "123 TUN 4567",
+    "VEH-002": "100 TUN 5487",
+    "VEH-003": "205 TUN 6352",
+    "VEH-004": "456 TUN 7890",
+    "VEH-005": "567 TUN 8901",
+    "VEH-006": "678 TUN 9012",
+    "VEH-007": "789 TUN 0123",
+    "VEH-008": "890 TUN 1234",
+}
+for ref, plate in plate_repairs.items():
+    vehicle = env["fleet.vehicle"].search([("vehicle_ref", "=", ref)], limit=1)
+    if vehicle:
+        vehicle.license_plate = plate
 
 
 # ---------------------------------------------------------------- marques/modèles
@@ -97,31 +214,28 @@ drivers = [
 ]
 
 # ---------------------------------------------------------------- clients
-clients_data = [
-    ("Société Alpha", "Tunis", "1000", "12 rue du Lac", "TN123456789"),
-    ("Société Beta", "Sfax", "3000", "8 avenue Habib Bourguiba", "TN987654321"),
-    ("Société Gamma", "Sousse", "4000", "25 rue de la Corniche", "TN456789123"),
-    ("Société Delta", "Bizerte", "7000", "3 rue du Port", "TN321654987"),
-]
 clients = {}
-for name, city, zip_code, street, vat in clients_data:
+for name, city, zip_code, street, vat, phone, email in clients_data:
+    client_values = {
+        "name": name,
+        "is_company": True,
+        "street": street,
+        "city": city,
+        "zip": zip_code,
+        "vat": vat,
+        "phone": phone,
+        "email": email,
+    }
+    if tunisia:
+        client_values["country_id"] = tunisia.id
     clients[name] = find_or_create(
-        "res.partner", [("name", "=", name)],
-        {
-            "name": name,
-            "is_company": True,
-            "street": street,
-            "city": city,
-            "zip": zip_code,
-            "vat": vat,
-        },
-    )
+        "res.partner", [("vat", "=", vat)], client_values)
 
 # ---------------------------------------------------------------- véhicules
 vehicles_data = [
-    ("VEH-001", "123 TU 4567", "Renault Clio", 0),
-    ("VEH-002", "100 TU 5487", "Peugeot 208", 1),
-    ("VEH-003", "205 TU 6352", "Toyota Hilux", 2),
+    ("VEH-001", "123 TUN 4567", "Renault Clio", 0),
+    ("VEH-002", "100 TUN 5487", "Peugeot 208", 1),
+    ("VEH-003", "205 TUN 6352", "Toyota Hilux", 2),
     ("VEH-004", "456 TUN 7890", "Ford Transit", 3),
     ("VEH-005", "567 TUN 8901", "Renault Master", 4),
     ("VEH-006", "678 TUN 9012", "Peugeot Partner", 5),
