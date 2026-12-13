@@ -2,11 +2,15 @@
 
 /* global Chart */
 
-import { Component, onMounted, onWillStart, onWillUnmount, useRef, useState } from "@odoo/owl";
+import { Component, onWillStart, onWillUnmount, useEffect, useRef, useState } from "@odoo/owl";
 import { loadBundle } from "@web/core/assets";
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
+import { FleetAssistant } from "./fleet_assistant";
+import { FleetDetailDialog } from "./fleet_detail_dialog";
+import { FleetLiveMap } from "./fleet_live_map";
+import { FleetSyncCenter } from "./fleet_sync_center";
 
 // Palette alignée sur les couleurs sémantiques d'Odoo / Bootstrap.
 const STATUS_COLORS = {
@@ -56,11 +60,14 @@ export class FleetDashboard extends Component {
     setup() {
         this.orm = useService("orm");
         this.notification = useService("notification");
+        this.dialog = useService("dialog");
         this.state = useState({
             loading: true,
             data: null,
             error: null,
             refreshedAt: "",
+            activeTab: "overview",
+            filters: { months: "6", vehicle: "" },
         });
         this.charts = {};
         this.chartRefs = {
@@ -74,11 +81,22 @@ export class FleetDashboard extends Component {
             revenue: useRef("revenueChart"),
         };
 
+        // Les canvas ne sont montés que sur l'onglet « Analyses » : on (re)dessine
+        // les graphes lorsque cet onglet devient actif ou que les données changent.
+        useEffect(
+            () => {
+                if (this.state.data && this.state.activeTab === "overview") {
+                    this.renderCharts();
+                }
+                return () => this.destroyCharts();
+            },
+            () => [this.state.data, this.state.activeTab]
+        );
+
         onWillStart(async () => {
             await loadBundle("web.chartjs_lib");
             await this.loadData();
         });
-        onMounted(() => this.renderCharts());
         onWillUnmount(() => this.destroyCharts());
     }
 
@@ -86,7 +104,11 @@ export class FleetDashboard extends Component {
         this.state.loading = true;
         this.state.error = null;
         try {
-            const data = await this.orm.call("fleet.dashboard", "get_dashboard_data", []);
+            const data = await this.orm.call(
+                "fleet.dashboard",
+                "get_dashboard_data",
+                [Number(this.state.filters.months) || 6]
+            );
             this.state.refreshedAt = new Date().toLocaleTimeString([], {
                 hour: "2-digit",
                 minute: "2-digit",
@@ -104,9 +126,38 @@ export class FleetDashboard extends Component {
             return;
         }
         await this.loadData();
-        this.renderCharts();
         if (!this.state.error) {
             this.notification.add(_t("Tableau de bord actualisé"), { type: "success" });
+        }
+    }
+
+    // ------------------------------------------------------- filtres et dialogues
+    setTab(tab) {
+        this.state.activeTab = tab;
+    }
+
+    clearVehicleFilter() {
+        this.state.filters.vehicle = "";
+    }
+
+    onMonthsChange(event) {
+        const months = event.target.value || "6";
+        this.state.filters.months = months;
+        this.loadData();
+    }
+
+    get filteredMissions() {
+        if (!this.state.data) {
+            return [];
+        }
+        const missions = this.state.data.recent_missions || [];
+        const ref = this.state.filters.vehicle;
+        return ref ? missions.filter((mission) => mission.vehicle_ref === ref) : missions;
+    }
+
+    openDetails() {
+        if (this.state.data) {
+            this.dialog.add(FleetDetailDialog, { data: this.state.data });
         }
     }
 
@@ -342,4 +393,9 @@ export class FleetDashboard extends Component {
 }
 
 FleetDashboard.template = "fleet_equipment.Dashboard";
+FleetDashboard.components = {
+    FleetLiveMap,
+    FleetSyncCenter,
+    FleetAssistant,
+};
 registry.category("actions").add("fleet_equipment.dashboard", FleetDashboard);

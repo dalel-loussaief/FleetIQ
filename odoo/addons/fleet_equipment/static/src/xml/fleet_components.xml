@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <!-- ============================================================ carte live -->
+    <t t-name="fleet_equipment.LiveMap">
+        <div class="o_fq_live_map">
+            <div class="o_fq_live_toolbar">
+                <div class="o_fq_live_status">
+                    <span t-attf-class="o_fq_live_dot {{ state.autoRefresh ? 'is-live' : '' }}"></span>
+                    <div>
+                        <div class="o_fq_live_title">
+                            <t t-if="state.autoRefresh">Suivi temps réel</t>
+                            <t t-else="">Suivi en pause</t>
+                        </div>
+                        <div class="o_fq_live_meta">
+                            <span t-if="state.lastUpdated">
+                                Dernière mise à jour : <t t-esc="state.lastUpdated"/>
+                            </span>
+                            <span t-if="state.trailLoading" class="o_fq_live_trail">
+                                <i class="fa fa-circle-o-notch fa-spin"></i>
+                                Chargement du trajet…
+                            </span>
+                            <span t-if="state.trailError"
+                                  class="o_fq_live_trail o_fq_live_trail--error"
+                                  t-esc="state.trailError"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="o_fq_live_actions">
+                    <label class="o_fq_switch">
+                        <input type="checkbox" t-model="state.autoRefresh"/>
+                        <span>Auto 10 s</span>
+                    </label>
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                            t-on-click="() => this.load()" t-att-disabled="state.loading">
+                        <i t-attf-class="fa fa-refresh {{ state.loading ? 'fa-spin' : '' }}"></i>
+                        Actualiser
+                    </button>
+                    <button t-if="state.selected" type="button"
+                            class="btn btn-sm btn-outline-secondary"
+                            t-on-click="() => this.clearSelection()">
+                        <i class="fa fa-times"></i>
+                        Effacer le trajet
+                    </button>
+                </div>
+            </div>
+
+            <div t-if="state.error" class="o_fq_alert">
+                <i class="fa fa-exclamation-triangle"></i>
+                <span t-esc="state.error"></span>
+            </div>
+
+            <div class="o_fq_live_body">
+                <div class="o_fq_map_shell">
+                    <div t-ref="map" class="o_fq_map"></div>
+                    <div class="o_fq_map_legend">
+                        <span t-foreach="levelLegend" t-as="meta" t-key="meta.key"
+                              class="o_fq_legend_item">
+                            <span class="o_fq_legend_dot"
+                                  t-att-style="'background:' + meta.color"></span>
+                            <t t-esc="meta.label"/>
+                        </span>
+                    </div>
+                </div>
+                <aside class="o_fq_vehicle_list">
+                    <header class="o_fq_vehicle_header">
+                        <h3>Véhicules</h3>
+                        <span class="o_fq_vehicle_count">
+                            <t t-esc="visibleVehicles.length"/> / <t t-esc="state.vehicles.length"/>
+                        </span>
+                    </header>
+                    <div t-if="!visibleVehicles.length" class="o_fq_empty">
+                        Aucune position GPS reçue. Vérifiez le simulateur et le flux Kafka.
+                    </div>
+                    <button t-foreach="visibleVehicles" t-as="vehicle"
+                            t-key="vehicle.vehicle_ref" type="button"
+                            t-attf-class="o_fq_vehicle_item {{ state.selected === vehicle.vehicle_ref ? 'is-selected' : '' }}"
+                            t-on-click="() => this.selectVehicle(vehicle.vehicle_ref)">
+                        <span class="o_fq_vehicle_dot"
+                              t-att-style="'background:' + levelColor(vehicle.level)"></span>
+                        <span class="o_fq_vehicle_main">
+                            <span class="o_fq_vehicle_ref" t-esc="vehicle.vehicle_ref"></span>
+                            <span class="o_fq_vehicle_plate"
+                                  t-esc="vehicle.license_plate || '—'"></span>
+                        </span>
+                        <span class="o_fq_vehicle_side">
+                            <span class="o_fq_vehicle_speed"
+                                  t-esc="formatSpeed(vehicle.speed_kmh)"></span>
+                            <span class="o_fq_vehicle_level"
+                                  t-esc="levelLabel(vehicle.level)"></span>
+                        </span>
+                    </button>
+                    <p class="o_fq_footnote o_fq_live_footnote">
+                        Cliquez sur un véhicule pour afficher son trajet GPS récent. Les
+                        coordonnées restent dans MongoDB ; Odoo ne reçoit que la position
+                        agrégée via le connecteur.
+                    </p>
+                </aside>
+            </div>
+        </div>
+    </t>
+
+    <!-- ======================================================= centre de synchro -->
+    <t t-name="fleet_equipment.SyncCenter">
+        <div class="o_fq_sync">
+            <div class="o_fq_sync_head">
+                <div>
+                    <h2>Synchronisation Odoo ↔ Big Data</h2>
+                    <p>
+                        Journal des échanges, santé du connecteur et références
+                        véhicules disponibles dans MongoDB.
+                    </p>
+                </div>
+                <div class="o_fq_sync_actions">
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                            t-on-click="() => this.load()" t-att-disabled="state.loading">
+                        <i t-attf-class="fa fa-refresh {{ state.loading ? 'fa-spin' : '' }}"></i>
+                        Rafraîchir
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary"
+                            t-on-click="() => this.runSync()" t-att-disabled="state.running">
+                        <i t-attf-class="fa fa-cloud-upload {{ state.running ? 'fa-spin' : '' }}"></i>
+                        <t t-if="state.running">Synchronisation…</t>
+                        <t t-else="">Synchroniser maintenant</t>
+                    </button>
+                </div>
+            </div>
+
+            <div t-if="state.error" class="o_fq_alert">
+                <i class="fa fa-exclamation-triangle"></i>
+                <span t-esc="state.error"></span>
+            </div>
+
+            <div class="o_fq_sync_stats">
+                <div t-foreach="['pending', 'sent', 'ack', 'error']" t-as="status"
+                     t-key="status"
+                     t-attf-class="o_fq_sync_stat o_fq_sync_stat--{{ status }}">
+                    <span class="o_fq_sync_stat_label" t-esc="statusLabel(status)"></span>
+                    <span class="o_fq_sync_stat_value"
+                          t-esc="formatNumber(counts[status] || 0)"></span>
+                </div>
+            </div>
+
+            <div class="o_fq_sync_grid">
+                <section class="o_fq_card">
+                    <header class="o_fq_card_header">
+                        <h2>Connecteur FastAPI</h2>
+                        <span class="o_fq_card_sub">
+                            Dernier état connu de la plateforme Big Data
+                        </span>
+                    </header>
+                    <div class="o_fq_health">
+                        <div class="o_fq_health_item">
+                            <span>Statut</span>
+                            <strong t-attf-class="{{ connectorOk ? 'is-ok' : 'is-down' }}">
+                                <i t-attf-class="fa {{ connectorOk ? 'fa-check-circle' : 'fa-exclamation-circle' }}"></i>
+                                <t t-if="connectorOk">Connecté</t>
+                                <t t-else="">Indisponible</t>
+                            </strong>
+                        </div>
+                        <div class="o_fq_health_item">
+                            <span>MongoDB</span>
+                            <strong t-esc="connector.mongodb || '—'"></strong>
+                        </div>
+                        <div class="o_fq_health_item">
+                            <span>Événements GPS</span>
+                            <strong t-esc="formatNumber(connector.gps_events)"></strong>
+                        </div>
+                        <div class="o_fq_health_item">
+                            <span>Statistiques</span>
+                            <strong t-esc="formatNumber(connector.statistics)"></strong>
+                        </div>
+                        <div class="o_fq_health_item">
+                            <span>Références véhicules</span>
+                            <strong t-esc="formatNumber(connector.references)"></strong>
+                        </div>
+                        <div class="o_fq_health_item">
+                            <span>Dernier GPS</span>
+                            <strong t-esc="formatDateTime(connector.last_gps_at)"></strong>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="o_fq_card">
+                    <header class="o_fq_card_header">
+                        <h2>Journal récent</h2>
+                        <span class="o_fq_card_sub">
+                            Huit derniers échanges enregistrés dans Odoo
+                        </span>
+                    </header>
+                    <div class="o_fq_table_wrap">
+                        <table class="o_fq_table o_fq_sync_table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Sens</th>
+                                    <th>Objet</th>
+                                    <th>Référence</th>
+                                    <th>État</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="recent" t-as="log" t-key="log.id">
+                                    <td class="o_fq_nowrap" t-esc="formatDateTime(log.sent_at)"></td>
+                                    <td t-esc="directionLabel(log.direction)"></td>
+                                    <td t-esc="resourceLabel(log.resource_type)"></td>
+                                    <td class="o_fq_strong" t-esc="log.record_ref"></td>
+                                    <td>
+                                        <span t-attf-class="o_fq_badge o_fq_badge--{{ log.status }}"
+                                              t-esc="statusLabel(log.status)"></span>
+                                    </td>
+                                </tr>
+                                <tr t-if="!recent.length">
+                                    <td colspan="5" class="o_fq_empty">
+                                        Aucun échange enregistré.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+
+            <p class="o_fq_footnote">
+                « Synchroniser maintenant » pousse les références véhicules Odoo vers la
+                collection MongoDB <code>fleet_references</code> via le connecteur. Les
+                événements GPS bruts ne sont jamais copiés dans PostgreSQL.
+            </p>
+        </div>
+    </t>
+
+    <!-- ============================================================= assistant -->
+    <t t-name="fleet_equipment.Assistant">
+        <div class="o_fq_chat">
+            <header class="o_fq_chat_head">
+                <div class="o_fq_chat_avatar"><i class="fa fa-comments"></i></div>
+                <div class="o_fq_chat_titles">
+                    <h2>Assistant FleetIQ</h2>
+                    <p>
+                        Réponses calculées depuis Odoo et le connecteur Big Data —
+                        aucun service externe.
+                    </p>
+                </div>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary o_fq_chat_clear"
+                        t-on-click="() => this.clearConversation()">
+                    <i class="fa fa-eraser"></i>
+                    Effacer
+                </button>
+            </header>
+
+            <div class="o_fq_chat_messages" t-ref="messages">
+                <div t-foreach="state.messages" t-as="message" t-key="message_index"
+                     t-attf-class="o_fq_msg o_fq_msg--{{ message.role }} {{ message.error ? 'is-error' : '' }}">
+                    <div class="o_fq_msg_avatar">
+                        <i t-attf-class="fa {{ message.role === 'user' ? 'fa-user' : 'fa-comments' }}"></i>
+                    </div>
+                    <div class="o_fq_msg_bubble" t-esc="message.text"></div>
+                </div>
+                <div t-if="state.loading" class="o_fq_msg o_fq_msg--assistant">
+                    <div class="o_fq_msg_avatar"><i class="fa fa-comments"></i></div>
+                    <div class="o_fq_msg_bubble o_fq_msg_typing">
+                        <span></span><span></span><span></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="o_fq_chat_suggestions">
+                <button t-foreach="state.suggestions" t-as="suggestion" t-key="suggestion"
+                        type="button" class="o_fq_chip"
+                        t-on-click="() => this.send(suggestion)"
+                        t-esc="suggestion"></button>
+            </div>
+
+            <div class="o_fq_chat_input">
+                <textarea rows="1" t-ref="input" t-model="state.input"
+                          placeholder="Posez votre question…"
+                          t-on-keydown="onKeydown"></textarea>
+                <button type="button" class="btn btn-primary"
+                        t-on-click="() => this.send()"
+                        t-att-disabled="state.loading || !state.input.trim()">
+                    <i class="fa fa-paper-plane"></i>
+                    Envoyer
+                </button>
+            </div>
+        </div>
+    </t>
+
+    <!-- ============================================================== dialogue -->
+    <t t-name="fleet_equipment.DetailDialog">
+        <Dialog title="'Détails — Tableau de bord FleetIQ'" size="'lg'"
+                contentClass="'o_fq_dialog_modal'">
+            <div class="o_fq_dialog">
+                <section class="o_fq_dialog_section">
+                    <h3>Indicateurs clés</h3>
+                    <div class="o_fq_table_wrap">
+                        <table class="o_fq_table">
+                            <thead>
+                                <tr>
+                                    <th>Indicateur</th>
+                                    <th class="o_fq_num">Valeur</th>
+                                    <th>Détail</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="props.data.kpis" t-as="kpi" t-key="kpi.key">
+                                    <td class="o_fq_strong">
+                                        <i t-attf-class="fa {{ kpi.icon }}"></i>
+                                        <t t-esc="kpi.label"/>
+                                    </td>
+                                    <td class="o_fq_num o_fq_strong" t-esc="formatKpi(kpi)"></td>
+                                    <td t-esc="kpi.hint"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section class="o_fq_dialog_section">
+                    <h3>Répartitions détaillées</h3>
+                    <div class="o_fq_dialog_grid">
+                        <div t-foreach="chartRows" t-as="chart" t-key="chart.key"
+                             class="o_fq_dialog_chart">
+                            <h4 t-esc="chart.title"></h4>
+                            <table class="o_fq_table">
+                                <tbody>
+                                    <tr t-foreach="chart.rows" t-as="row" t-key="row_index">
+                                        <td t-esc="row.label"></td>
+                                        <td class="o_fq_num o_fq_strong" t-esc="row.value"></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <t t-set-slot="footer">
+                <button type="button" class="btn btn-primary" t-on-click="props.close">
+                    Fermer
+                </button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

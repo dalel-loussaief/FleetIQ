@@ -496,12 +496,16 @@ class FleetDashboard(models.Model):
 
     # ------------------------------------------------------ API graphiques
     @api.model
-    def get_dashboard_data(self):
+    def get_dashboard_data(self, months=6):
         """Charge en une requête les KPI et séries utilisés par le dashboard.
 
         Méthode volontairement descriptive (aucune prédiction) : comptages par
-        état, coûts réels et chiffre d'affaires facturé sur les 6 derniers mois.
+        état, coûts réels et chiffre d'affaires facturé sur les N derniers mois.
         """
+        try:
+            months = max(1, min(int(months or 6), 12))
+        except (TypeError, ValueError):
+            months = 6
         Vehicle = self.env["fleet.vehicle"]
         Mission = self.env["fleet.mission"]
         Incident = self.env["fleet.incident"]
@@ -513,7 +517,7 @@ class FleetDashboard(models.Model):
         today = fields.Date.context_today(self)
         month_starts = [
             today.replace(day=1) - relativedelta(months=offset)
-            for offset in range(5, -1, -1)
+            for offset in range(months - 1, -1, -1)
         ]
         month_labels = [day.strftime("%m/%Y") for day in month_starts]
         cost_by_month = {day.strftime("%Y-%m"): 0.0 for day in month_starts}
@@ -582,6 +586,9 @@ class FleetDashboard(models.Model):
                 "id": mission.id,
                 "name": mission.name,
                 "vehicle": mission.vehicle_id.display_name or "",
+                "vehicle_id": mission.vehicle_id.id or False,
+                "vehicle_ref": mission.vehicle_id.vehicle_ref or "",
+                "vehicle_plate": mission.vehicle_id.license_plate or "",
                 "destination": mission.destination or "",
                 "client": mission.client_id.display_name or "",
                 "state_key": mission.state,
@@ -637,8 +644,19 @@ class FleetDashboard(models.Model):
                  "a": sync_values[0], "b": sync_values[2]}},
         ]
 
+        vehicles = Vehicle.search([("vehicle_ref", "!=", False)],
+                                  order="vehicle_ref")
+        vehicle_options = [{
+            "ref": vehicle.vehicle_ref,
+            "label": vehicle.vehicle_ref,
+            "plate": vehicle.license_plate or vehicle.name or "",
+            "state": vehicle.operational_state,
+        } for vehicle in vehicles]
+
         return {
             "currency": currency.symbol or "",
+            "period_months": months,
+            "vehicles": vehicle_options,
             "kpis": kpis,
             "charts": {
                 "fleet": {

@@ -12,7 +12,7 @@ from typing import List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query
 from pydantic import BaseModel
-from pymongo import DESCENDING, MongoClient
+from pymongo import DESCENDING, MongoClient, UpdateOne
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 
 API_KEY = os.getenv("CONNECTOR_API_KEY", "")
@@ -20,6 +20,7 @@ MONGO_URI = os.getenv("MONGO_URI", "")
 DB = os.getenv("MONGO_DATABASE", "fleetiq")
 COL_GPS = os.getenv("MONGO_COLLECTION_GPS", "gps_events")
 COL_STATS = os.getenv("MONGO_COLLECTION_STATISTICS", "vehicle_statistics")
+COL_REFS = os.getenv("MONGO_COLLECTION_REFERENCES", "fleet_references")
 
 ODOO_URL = os.getenv("ODOO_URL", "http://odoo:8069")
 ODOO_DB = os.getenv("ODOO_DB", "fleetiq")
@@ -124,6 +125,44 @@ class Summary(BaseModel):
     latest_stats: Optional[Stats] = None
 
 
+class LiveVehicle(BaseModel):
+    vehicle_ref: str
+    license_plate: Optional[str] = None
+    driver: Optional[str] = None
+    timestamp: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    speed_kmh: Optional[float] = None
+    level: str = "unknown"          # moving / idle / stopped / stale / unknown
+    age_seconds: Optional[int] = None
+
+
+class SyncStatus(BaseModel):
+    mongodb: str
+    gps_events: int
+    statistics: int
+    references: int
+    last_gps_at: Optional[str] = None
+
+
+class SyncResult(BaseModel):
+    vehicles: int
+    references_upserted: int
+    gps_events: int
+    statistics: int
+    synced_at: str
+
+
+def level_from_speed(speed: Optional[float]) -> str:
+    if speed is None:
+        return "unknown"
+    if speed >= 5:
+        return "moving"
+    if speed > 0.5:
+        return "idle"
+    return "stopped"
+
+
 def to_position(doc: dict) -> Position:
     lon, lat = doc["location"]["coordinates"]
     return Position(vehicle_id=doc["vehicle_id"], timestamp=iso(doc["timestamp"]),
@@ -208,3 +247,87 @@ def summary(ref: str = Ref):
     return Summary(vehicle=to_vehicle(recs[0]),
                    last_position=to_position(pos) if pos else None,
                    latest_stats=to_stats(st) if st else None)
+
+
+# ---------------------------------------------------------------- flotte live / sync
+@app.get("/fleet/live", response_model=List[LiveVehicle], dependencies=[Depends(check_key)])
+def fleet_live(age_limit: int = Query(900, ge=0, le=86400,
+                                      description="Age max en secondes, 0 = illimité")):
+    """Dernière position connue de chaque véhicule Odoo (carte temps réel)."""
+    now = datetime.now(timezone.utc)
+    result = []
+    for rec in odoo_vehicles():
+        ref = rec["vehicle_ref"]
+        doc = mongo_db()[COL_GPS].find_one({"vehicle_id": ref}, sort=[("timestamp", DESCENDING)])
+        base = {
+            "vehicle_ref": ref,
+            "license_plate": rec.get("license_plate") or None,
+            "driver": rec["driver_id"][1] if rec.get("driver_id") else None,
+        }
+        if not doc:
+            result.append(LiveVehicle(**base))
+            continue
+        ts = doc.get("timestamp")
+        age = None
+        if ts:
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            age = max(0, int((now - ts).total_seconds()))
+        if age_limit and age is not None and age > age_limit:
+            result.append(LiveVehicle(**base, timestamp=iso(ts), level="stale", age_seconds=age))
+            continue
+        pos = to_position(doc)
+        result.append(LiveVehicle(
+            **base,
+            timestamp=pos.timestamp,
+            latitude=pos.latitude,
+            longitude=pos.longitude,
+            speed_kmh=pos.speed_kmh,
+            level=level_from_speed(pos.speed_kmh),
+            age_seconds=age,
+        ))
+    return result
+
+
+@app.get("/sync/status", response_model=SyncStatus, dependencies=[Depends(check_key)])
+def sync_status():
+    """État des collections Big Data utiles au centre de synchronisation Odoo."""
+    db = mongo_db()
+    last = db[COL_GPS].find_one({}, sort=[("timestamp", DESCENDING)])
+    return SyncStatus(
+        mongodb="ok",
+        gps_events=db[COL_GPS].estimated_document_count(),
+        statistics=db[COL_STATS].estimated_document_count(),
+        references=db[COL_REFS].estimated_document_count(),
+        last_gps_at=iso(last["timestamp"]) if last else None,
+    )
+
+
+@app.post("/sync/run", response_model=SyncResult, dependencies=[Depends(check_key)])
+def sync_run():
+    """Pousse les références véhicules Odoo vers MongoDB (collection fleet_references)."""
+    db = mongo_db()
+    vehicles = odoo_vehicles()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    operations = []
+    for rec in vehicles:
+        operations.append(UpdateOne(
+            {"vehicle_ref": rec["vehicle_ref"]},
+            {"$set": {
+                "vehicle_ref": rec["vehicle_ref"],
+                "license_plate": rec.get("license_plate") or None,
+                "driver": rec["driver_id"][1] if rec.get("driver_id") else None,
+                "model": rec["model_id"][1] if rec.get("model_id") else None,
+                "synced_at": now,
+            }},
+            upsert=True,
+        ))
+    if operations:
+        db[COL_REFS].bulk_write(operations, ordered=False)
+    return SyncResult(
+        vehicles=len(vehicles),
+        references_upserted=len(operations),
+        gps_events=db[COL_GPS].estimated_document_count(),
+        statistics=db[COL_STATS].estimated_document_count(),
+        synced_at=iso(now),
+    )

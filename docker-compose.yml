@@ -43,6 +43,8 @@ services:
       HOST: postgres
       USER: odoo
       PASSWORD: ${PG_PASSWORD}
+      CONNECTOR_URL: http://connector:8000
+      CONNECTOR_API_KEY: ${CONNECTOR_API_KEY}
 
     volumes:
       - ./odoo/addons:/mnt/extra-addons

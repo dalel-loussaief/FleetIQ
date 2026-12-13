@@ -6,8 +6,8 @@
                 <div class="o_fq_header_text">
                     <h1 class="o_fq_title">Tableau de bord FleetIQ</h1>
                     <p class="o_fq_subtitle">
-                        Vue consolidée de la flotte, des missions, des coûts et de la
-                        synchronisation Big Data.
+                        Vue consolidée de la flotte, des missions, des coûts, du suivi GPS
+                        temps réel et de la synchronisation Big Data.
                     </p>
                 </div>
                 <div class="o_fq_actions">
@@ -35,6 +35,42 @@
             </div>
 
             <t t-if="state.data">
+                <!-- Barre de filtres -->
+                <div class="o_fq_filters">
+                    <div class="o_fq_filter">
+                        <label for="o_fq_period">Période</label>
+                        <div class="o_fq_select_wrap">
+                            <select id="o_fq_period" class="o_fq_select"
+                                    t-model="state.filters.months"
+                                    t-on-change="onMonthsChange">
+                                <option value="1">30 jours</option>
+                                <option value="3">3 mois</option>
+                                <option value="6">6 mois</option>
+                                <option value="12">12 mois</option>
+                            </select>
+                            <i class="fa fa-chevron-down"></i>
+                        </div>
+                    </div>
+                    <div class="o_fq_filter">
+                        <label for="o_fq_vehicle">Véhicule</label>
+                        <div class="o_fq_select_wrap">
+                            <select id="o_fq_vehicle" class="o_fq_select"
+                                    t-model="state.filters.vehicle">
+                                <option value="">Tous les véhicules</option>
+                                <option t-foreach="state.data.vehicles" t-as="vehicle"
+                                        t-key="vehicle.ref" t-att-value="vehicle.ref">
+                                    <t t-esc="vehicle.ref"/> — <t t-esc="vehicle.plate"/>
+                                </option>
+                            </select>
+                            <i class="fa fa-chevron-down"></i>
+                        </div>
+                    </div>
+                    <button type="button" class="o_fq_details" t-on-click="openDetails">
+                        <i class="fa fa-list-alt"></i>
+                        Voir les détails
+                    </button>
+                </div>
+
                 <!-- Indicateurs clés -->
                 <div class="o_fq_kpis">
                     <t t-foreach="state.data.kpis" t-as="kpi" t-key="kpi.key">
@@ -51,114 +87,177 @@
                     </t>
                 </div>
 
-                <!-- Graphiques -->
-                <div class="o_fq_grid">
-                    <section class="o_fq_card">
-                        <header class="o_fq_card_header">
-                            <h2>Répartition de la flotte</h2>
-                            <span class="o_fq_card_sub">Statut opérationnel des véhicules</span>
-                        </header>
-                        <div class="o_fq_chart"><canvas t-ref="fleetChart"></canvas></div>
-                    </section>
-
-                    <section class="o_fq_card">
-                        <header class="o_fq_card_header">
-                            <h2>Missions par état</h2>
-                            <span class="o_fq_card_sub">Planifiées, en cours, terminées…</span>
-                        </header>
-                        <div class="o_fq_chart"><canvas t-ref="missionsChart"></canvas></div>
-                    </section>
-
-                    <section class="o_fq_card">
-                        <header class="o_fq_card_header">
-                            <h2>Coûts de consommables</h2>
-                            <span class="o_fq_card_sub">Sorties de stock sur 6 mois</span>
-                        </header>
-                        <div class="o_fq_chart"><canvas t-ref="costsChart"></canvas></div>
-                    </section>
-
-                    <section class="o_fq_card">
-                        <header class="o_fq_card_header">
-                            <h2>Incidents par type</h2>
-                            <span class="o_fq_card_sub">Retards, pannes, accidents</span>
-                        </header>
-                        <div class="o_fq_chart"><canvas t-ref="incidentsChart"></canvas></div>
-                    </section>
-
-                    <section class="o_fq_card">
-                        <header class="o_fq_card_header">
-                            <h2>Matériel par état</h2>
-                            <span class="o_fq_card_sub">Stock, installé, maintenance</span>
-                        </header>
-                        <div class="o_fq_chart"><canvas t-ref="equipmentChart"></canvas></div>
-                    </section>
-
-                    <section class="o_fq_card">
-                        <header class="o_fq_card_header">
-                            <h2>Synchronisation Big Data</h2>
-                            <span class="o_fq_card_sub">Échanges Odoo ↔ plateforme</span>
-                        </header>
-                        <div class="o_fq_chart"><canvas t-ref="syncChart"></canvas></div>
-                    </section>
-
-                    <section class="o_fq_card">
-                        <header class="o_fq_card_header">
-                            <h2>Top véhicules — coût consommables</h2>
-                            <span class="o_fq_card_sub">Les 5 véhicules les plus coûteux</span>
-                        </header>
-                        <div class="o_fq_chart"><canvas t-ref="topVehiclesChart"></canvas></div>
-                    </section>
-
-                    <section class="o_fq_card">
-                        <header class="o_fq_card_header">
-                            <h2>Chiffre d'affaires facturé</h2>
-                            <span class="o_fq_card_sub">Missions validées sur 6 mois</span>
-                        </header>
-                        <div class="o_fq_chart"><canvas t-ref="revenueChart"></canvas></div>
-                    </section>
+                <!-- Onglets -->
+                <div class="o_fq_tabs">
+                    <button type="button"
+                            t-attf-class="o_fq_tab {{ state.activeTab === 'overview' ? 'is-active' : '' }}"
+                            t-on-click="() => this.setTab('overview')">
+                        <i class="fa fa-bar-chart"></i>
+                        Analyses
+                    </button>
+                    <button type="button"
+                            t-attf-class="o_fq_tab {{ state.activeTab === 'map' ? 'is-active' : '' }}"
+                            t-on-click="() => this.setTab('map')">
+                        <i class="fa fa-map-marker"></i>
+                        Carte temps réel
+                        <span class="o_fq_tab_live"></span>
+                    </button>
+                    <button type="button"
+                            t-attf-class="o_fq_tab {{ state.activeTab === 'sync' ? 'is-active' : '' }}"
+                            t-on-click="() => this.setTab('sync')">
+                        <i class="fa fa-refresh"></i>
+                        Synchronisation
+                    </button>
+                    <button type="button"
+                            t-attf-class="o_fq_tab {{ state.activeTab === 'chat' ? 'is-active' : '' }}"
+                            t-on-click="() => this.setTab('chat')">
+                        <i class="fa fa-comments"></i>
+                        Assistant
+                    </button>
                 </div>
 
-                <!-- Dernières missions -->
-                <section class="o_fq_card o_fq_card--wide">
-                    <header class="o_fq_card_header">
-                        <h2>Dernières missions</h2>
-                        <span class="o_fq_card_sub">Activité récente de la flotte</span>
-                    </header>
-                    <div class="o_fq_table_wrap">
-                        <table class="o_fq_table">
-                            <thead>
-                                <tr>
-                                    <th>Mission</th>
-                                    <th>Véhicule</th>
-                                    <th>Destination</th>
-                                    <th>Client</th>
-                                    <th>État</th>
-                                    <th class="o_fq_num">Montant</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr t-foreach="state.data.recent_missions" t-as="mission"
-                                    t-key="mission.id">
-                                    <td class="o_fq_strong" t-esc="mission.name"></td>
-                                    <td t-esc="mission.vehicle"></td>
-                                    <td t-esc="mission.destination"></td>
-                                    <td t-esc="mission.client"></td>
-                                    <td>
-                                        <span t-attf-class="o_fq_badge o_fq_badge--{{ mission.state_key }}"
-                                              t-esc="mission.state_label"></span>
-                                    </td>
-                                    <td class="o_fq_num o_fq_strong"
-                                        t-esc="formatValue(mission.amount, 'money')"></td>
-                                </tr>
-                                <tr t-if="!state.data.recent_missions.length">
-                                    <td colspan="6" class="o_fq_empty">
-                                        Aucune mission enregistrée pour le moment.
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                <!-- Onglet analyses -->
+                <t t-if="state.activeTab === 'overview'">
+                    <div class="o_fq_grid">
+                        <section class="o_fq_card">
+                            <header class="o_fq_card_header">
+                                <h2>Répartition de la flotte</h2>
+                                <span class="o_fq_card_sub">Statut opérationnel des véhicules</span>
+                            </header>
+                            <div class="o_fq_chart"><canvas t-ref="fleetChart"></canvas></div>
+                        </section>
+
+                        <section class="o_fq_card">
+                            <header class="o_fq_card_header">
+                                <h2>Missions par état</h2>
+                                <span class="o_fq_card_sub">Planifiées, en cours, terminées…</span>
+                            </header>
+                            <div class="o_fq_chart"><canvas t-ref="missionsChart"></canvas></div>
+                        </section>
+
+                        <section class="o_fq_card">
+                            <header class="o_fq_card_header">
+                                <h2>Coûts de consommables</h2>
+                                <span class="o_fq_card_sub">
+                                    Sorties de stock sur <t t-esc="state.filters.months"/> mois
+                                </span>
+                            </header>
+                            <div class="o_fq_chart"><canvas t-ref="costsChart"></canvas></div>
+                        </section>
+
+                        <section class="o_fq_card">
+                            <header class="o_fq_card_header">
+                                <h2>Incidents par type</h2>
+                                <span class="o_fq_card_sub">Retards, pannes, accidents</span>
+                            </header>
+                            <div class="o_fq_chart"><canvas t-ref="incidentsChart"></canvas></div>
+                        </section>
+
+                        <section class="o_fq_card">
+                            <header class="o_fq_card_header">
+                                <h2>Matériel par état</h2>
+                                <span class="o_fq_card_sub">Stock, installé, maintenance</span>
+                            </header>
+                            <div class="o_fq_chart"><canvas t-ref="equipmentChart"></canvas></div>
+                        </section>
+
+                        <section class="o_fq_card">
+                            <header class="o_fq_card_header">
+                                <h2>Synchronisation Big Data</h2>
+                                <span class="o_fq_card_sub">Échanges Odoo ↔ plateforme</span>
+                            </header>
+                            <div class="o_fq_chart"><canvas t-ref="syncChart"></canvas></div>
+                        </section>
+
+                        <section class="o_fq_card">
+                            <header class="o_fq_card_header">
+                                <h2>Top véhicules — coût consommables</h2>
+                                <span class="o_fq_card_sub">Les 5 véhicules les plus coûteux</span>
+                            </header>
+                            <div class="o_fq_chart"><canvas t-ref="topVehiclesChart"></canvas></div>
+                        </section>
+
+                        <section class="o_fq_card">
+                            <header class="o_fq_card_header">
+                                <h2>Chiffre d'affaires facturé</h2>
+                                <span class="o_fq_card_sub">
+                                    Missions validées sur <t t-esc="state.filters.months"/> mois
+                                </span>
+                            </header>
+                            <div class="o_fq_chart"><canvas t-ref="revenueChart"></canvas></div>
+                        </section>
                     </div>
-                </section>
+
+                    <!-- Dernières missions -->
+                    <section class="o_fq_card o_fq_card--wide">
+                        <header class="o_fq_card_header o_fq_card_header--row">
+                            <div>
+                                <h2>Dernières missions</h2>
+                                <span class="o_fq_card_sub">Activité récente de la flotte</span>
+                            </div>
+                            <span t-if="state.filters.vehicle" class="o_fq_filter_chip">
+                                <i class="fa fa-filter"></i>
+                                <t t-esc="state.filters.vehicle"/>
+                                <t t-esc="filteredMissions.length"/> mission(s)
+                            </span>
+                        </header>
+                        <div class="o_fq_table_wrap">
+                            <table class="o_fq_table">
+                                <thead>
+                                    <tr>
+                                        <th>Mission</th>
+                                        <th>Véhicule</th>
+                                        <th>Destination</th>
+                                        <th>Client</th>
+                                        <th>État</th>
+                                        <th class="o_fq_num">Montant</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="filteredMissions" t-as="mission"
+                                        t-key="mission.id">
+                                        <td class="o_fq_strong" t-esc="mission.name"></td>
+                                        <td t-esc="mission.vehicle"></td>
+                                        <td t-esc="mission.destination"></td>
+                                        <td t-esc="mission.client"></td>
+                                        <td>
+                                            <span t-attf-class="o_fq_badge o_fq_badge--{{ mission.state_key }}"
+                                                  t-esc="mission.state_label"></span>
+                                        </td>
+                                        <td class="o_fq_num o_fq_strong"
+                                            t-esc="formatValue(mission.amount, 'money')"></td>
+                                    </tr>
+                                    <tr t-if="!filteredMissions.length">
+                                        <td colspan="6" class="o_fq_empty">
+                                            <t t-if="state.filters.vehicle">
+                                                Aucune mission récente pour ce véhicule.
+                                            </t>
+                                            <t t-else="">
+                                                Aucune mission enregistrée pour le moment.
+                                            </t>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </t>
+
+                <!-- Onglet carte -->
+                <t t-elif="state.activeTab === 'map'">
+                    <FleetLiveMap selectedVehicle="state.filters.vehicle"
+                                  onClearSelection="() => this.clearVehicleFilter()"/>
+                </t>
+
+                <!-- Onglet synchronisation -->
+                <t t-elif="state.activeTab === 'sync'">
+                    <FleetSyncCenter/>
+                </t>
+
+                <!-- Onglet assistant -->
+                <t t-elif="state.activeTab === 'chat'">
+                    <FleetAssistant/>
+                </t>
 
                 <p class="o_fq_footnote">
                     Les indicateurs GPS/événements (débit, latence, volume) restent dans
@@ -166,6 +265,12 @@
                     duplique pas les données brutes dans PostgreSQL.
                 </p>
             </t>
+
+            <button t-if="state.activeTab !== 'chat'" type="button" class="o_fq_fab"
+                    title="Ouvrir l'assistant FleetIQ"
+                    t-on-click="() => this.setTab('chat')">
+                <i class="fa fa-comments"></i>
+            </button>
         </div>
     </t>
 </templates>
