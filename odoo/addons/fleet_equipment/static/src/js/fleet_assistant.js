@@ -1,5 +1,17 @@
 /** @odoo-module **/
 
+/**
+ * Assistant FleetIQ (interface de chat OWL).
+ *
+ * Ce composant est volontairement « mince » : il ne contient AUCUNE logique
+ * métier ni appel à un service IA externe. Il envoie simplement le texte saisi
+ * à la route Odoo ``/fleet_iq/chat`` (voir controllers/controllers.py) et
+ * affiche la réponse calculée par règles côté serveur.
+ *
+ * Pour la soutenance : c'est la preuve d'un chatbot déterministe, explicable et
+ * sécurisé (aucune donnée transmise hors de la stack, pas de ML).
+ */
+
 import { Component, useRef, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { useService } from "@web/core/utils/hooks";
@@ -27,6 +39,10 @@ export class FleetAssistant extends Component {
         });
     }
 
+    /** Envoie une question au backend via RPC Odoo (/fleet_iq/chat).
+     *  Gère l'état « en cours » (indicateur de frappe), l'historique local des
+     *  messages et l'affichage d'une éventuelle erreur réseau.
+     */
     async send(text) {
         const message = String(text ?? this.state.input).trim();
         if (!message || this.state.loading) {

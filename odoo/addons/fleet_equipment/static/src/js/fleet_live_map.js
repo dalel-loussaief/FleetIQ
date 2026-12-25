@@ -1,5 +1,22 @@
 /** @odoo-module **/
 
+/**
+ * Carte temps réel FleetIQ (composant OWL + Leaflet).
+ *
+ * Chaîne complète :
+ *   Simulateur GPS -> Kafka (vehicle-gps) -> Spark -> MongoDB (gps_events)
+ *   -> Connecteur FastAPI (/fleet/live) -> Odoo (/fleet_iq/live) -> cette vue.
+ *
+ * Points clés pour la soutenance :
+ *   - rafraîchissement automatique toutes les 10 s (REFRESH_MS) ;
+ *   - marqueurs mis à jour « en place » (setLatLng/setStyle) sans recréer
+ *     tout le layer : évite les clignotements ;
+ *   - niveau d'activité coloré selon la vitesse/ancienneté (LEVEL_META) ;
+ *   - clic sur un véhicule -> /fleet_iq/history -> tracé du trajet (polyligne,
+ *     marqueur « A » de départ et marqueur « en direct ») ;
+ *   - aucune position brute n'est stockée côté Odoo/PostgreSQL.
+ */
+
 import {
     Component,
     onMounted,
@@ -12,6 +29,8 @@ import {
 import { _t } from "@web/core/l10n/translation";
 import { useService } from "@web/core/utils/hooks";
 
+// Légende et couleurs sémantiques : ces niveaux sont calculés par le connecteur
+// (/fleet/live : level_from_speed + âge du dernier point), pas par le navigateur.
 const LEVEL_META = {
     moving: { label: "En mouvement", color: "#2e7d6f" },
     idle: { label: "Ralenti", color: "#c98a1a" },
@@ -20,6 +39,7 @@ const LEVEL_META = {
     unknown: { label: "Sans position", color: "#98a2b3" },
 };
 
+// Centre initial de la carte (Tunis) et période de polling temps réel (10 s).
 const TUNIS_CENTER = [36.8065, 10.1815];
 const REFRESH_MS = 10000;
 
@@ -76,6 +96,7 @@ export class FleetLiveMap extends Component {
     }
 
     // ------------------------------------------------------------- cycle de vie
+    /** Initialise Leaflet avec les tuiles OpenStreetMap (preferCanvas = perf). */
     initMap() {
         const L = globalThis.L;
         if (!L || !this.mapRef.el) {
@@ -96,6 +117,10 @@ export class FleetLiveMap extends Component {
         }).addTo(this.map);
     }
 
+    /** Polling temps réel : recharge les positions toutes les 10 s si actif.
+     *  Note d'architecture : polling simple ici ; une évolution possible est
+     *  WebSocket/SSE pour supprimer la latence et le trafic inutile.
+     */
     startTimer() {
         this.stopTimer();
         this.timer = setInterval(() => {
@@ -126,6 +151,7 @@ export class FleetLiveMap extends Component {
     }
 
     // ----------------------------------------------------------------- données
+    /** Récupère la vue « flotte live » via /fleet_iq/live puis redessine la carte. */
     async load() {
         this.state.loading = true;
         try {
@@ -148,6 +174,9 @@ export class FleetLiveMap extends Component {
         }
     }
 
+    /** Sélectionne un véhicule : charge son historique GPS (120 points max)
+     *  puis trace son parcours avec la méthode drawTrail().
+     */
     async selectVehicle(ref) {
         if (!ref) {
             return;
@@ -259,6 +288,14 @@ export class FleetLiveMap extends Component {
             </div>`;
     }
 
+    /** Met à jour les marqueurs de la carte de façon incrémentale.
+     *
+     * Parcours les véhicules visibles :
+     *   - création d'un circleMarker s'il n'existe pas encore ;
+     *   - sinon mise à jour de sa position, couleur et taille (sans clignotement) ;
+     *   - suppression des marqueurs qui ne sont plus présents dans la réponse.
+     * Le premier chargement ajuste l'emprise (fitBounds) sur tous les points.
+     */
     draw() {
         const L = globalThis.L;
         if (!this.map || !L) {
@@ -347,6 +384,15 @@ export class FleetLiveMap extends Component {
         }
     }
 
+    /** Dessine le trajet GPS d'un véhicule sélectionné.
+     *
+     * Le connecteur renvoie l'historique du plus récent au plus ancien :
+     * on inverse le tableau pour obtenir l'ordre chronologique, puis on trace :
+     *   - une polyligne rouge (avec contour clair pour la lisibilité),
+     *   - un marqueur « A » au départ,
+     *   - un marqueur « en direct » à la dernière position connue,
+     *   - enfin fitBounds pour cadrer tout le trajet.
+     */
     drawTrail(points) {
         const L = globalThis.L;
         if (!this.map || !L) {

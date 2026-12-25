@@ -1,5 +1,21 @@
 /** @odoo-module **/
 
+/**
+ * Tableau de bord FleetIQ (composant OWL principal).
+ *
+ * Responsabilités :
+ *   - charger les KPI et séries en un seul appel ORM vers
+ *     ``fleet.dashboard.get_dashboard_data(months)`` (côté Python) ;
+ *   - orchestrer les sous-composants : carte temps réel (FleetLiveMap),
+ *     assistant (FleetAssistant), centre de synchro (FleetSyncCenter),
+ *     dialogue de détails (FleetDetailDialog) ;
+ *   - dessiner les graphiques Chart.js (palette sémantique STATUS_COLORS) et
+ *     permettre le filtrage des missions récentes par référence Big Data.
+ *
+ * Note : ce dashboard est 100 % descriptif (compteurs et coûts réels), sans
+ * prédiction ni apprentissage automatique.
+ */
+
 /* global Chart */
 
 import { Component, onWillStart, onWillUnmount, useEffect, useRef, useState } from "@odoo/owl";
@@ -100,6 +116,7 @@ export class FleetDashboard extends Component {
         onWillUnmount(() => this.destroyCharts());
     }
 
+    /** Appelle l'API agrégée Python get_dashboard_data(months) via l'ORM Odoo. */
     async loadData() {
         this.state.loading = true;
         this.state.error = null;

@@ -1,5 +1,18 @@
 /** @odoo-module **/
 
+/**
+ * Centre de synchronisation Odoo ↔ Big Data (composant OWL).
+ *
+ * Affiche côte à côte deux réalités complémentaires :
+ *   - le journal transactionnel ``fleet.sync.log`` stocké dans PostgreSQL ;
+ *   - la santé de la plateforme Big Data (MongoDB, volume GPS, références)
+ *     obtenue via ``/fleet_iq/sync/status`` -> connecteur FastAPI.
+ *
+ * Le bouton « Synchroniser maintenant » déclenche ``/fleet_iq/sync/run`` qui
+ * pousse les références véhicules Odoo dans MongoDB (``fleet_references``)
+ * sans jamais copier les positions GPS brutes dans l'ERP.
+ */
+
 import { Component, onWillStart, onWillUnmount, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { useService } from "@web/core/utils/hooks";
@@ -52,6 +65,7 @@ export class FleetSyncCenter extends Component {
         });
     }
 
+    /** Charge périodiquement (20 s) l'état du journal et du connecteur. */
     async load() {
         try {
             const result = await this.rpc("/fleet_iq/sync/status");
@@ -67,6 +81,9 @@ export class FleetSyncCenter extends Component {
         }
     }
 
+    /** Déclenche une synchronisation manuelle et affiche le nombre de
+     *  références véhicules mises à jour dans MongoDB.
+     */
     async runSync() {
         if (this.state.running) {
             return;

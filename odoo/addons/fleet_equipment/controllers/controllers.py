@@ -1,8 +1,23 @@
-"""Contrôleurs FleetIQ : carte temps réel, assistant local et centre de synchro.
+"""Contrôleurs HTTP FleetIQ : pont entre l'interface Odoo et le connecteur Big Data.
 
-Les données GPS restent dans MongoDB : Odoo ne fait que relayer les agrégats
-exposés par le connecteur FastAPI (aucune donnée brute n'est copiée en
-PostgreSQL).
+Ce fichier est le **point d'entrée côté ERP** de toute la partie temps réel :
+
+    Navigateur Odoo (OWL)  --JSON-RPC-->  /fleet_iq/*  --HTTP REST-->  Connecteur FastAPI
+                                                                          |        |
+                                                                      Odoo XML-RPC  MongoDB
+
+Routes exposées (toutes ``auth="user"`` : réservées aux utilisateurs connectés) :
+    - ``/fleet_iq/live``        : positions agrégées de la flotte (carte Leaflet)
+    - ``/fleet_iq/history``     : historique GPS d'un véhicule (tracé du trajet)
+    - ``/fleet_iq/chat``        : assistant FleetIQ (réponses par règles)
+    - ``/fleet_iq/sync/status`` : état du journal + santé du connecteur
+    - ``/fleet_iq/sync/run``    : déclenche la poussée des références vers MongoDB
+
+Principe architectural fondamental :
+    Les données GPS brutes restent dans MongoDB. Odoo ne fait que relayer les
+    agrégats exposés par le connecteur FastAPI ; aucune trace GPS n'est copiée
+    dans PostgreSQL. En cas d'indisponibilité du connecteur, chaque route
+    renvoie une réponse dégradée explicite (``ok: False``) au lieu de planter.
 """
 import json
 import logging
@@ -18,8 +33,13 @@ from odoo.tools.misc import formatLang
 
 _logger = logging.getLogger(__name__)
 
+# Regex stricte pour la clé Big Data d'un véhicule (ex. VEH-001).
+# Utilisée à la fois pour valider les entrées de l'historique et pour extraire
+# une référence dans une question du chatbot (« Où est VEH-001 ? »).
 VEHICLE_RE = re.compile(r"\bVEH-\d{3}\b", re.IGNORECASE)
 
+# Puces proposées sous le champ de saisie de l'assistant (guide l'utilisateur
+# vers les intentions réellement prises en charge par le moteur de règles).
 SUGGESTIONS = [
     "Combien de missions en retard ?",
     "Où est VEH-001 ?",
@@ -30,8 +50,29 @@ SUGGESTIONS = [
 
 
 class FleetIQController(http.Controller):
+    """Contrôleur JSON unique pour les fonctionnalités temps réel et l'assistant.
+
+    Toute communication avec le connecteur passe par ``_connector`` : un seul
+    endroit gère l'URL, la clé API, le timeout et la dégradation en cas d'erreur.
+    """
+
     # ------------------------------------------------------------ connecteur
     def _connector(self, path, method="GET", payload=None):
+        """Appelle le connecteur FastAPI et retourne le JSON décodé, ou ``None``.
+
+        Configuration (priorité) :
+            1. Variables d'environnement ``CONNECTOR_URL`` / ``CONNECTOR_API_KEY``
+               (injectées par docker-compose dans le conteneur Odoo) ;
+            2. Paramètres système Odoo ``fleet_iq.connector_url`` /
+               ``fleet_iq.connector_api_key`` ;
+            3. Valeur par défaut ``http://connector:8000``.
+
+        Sécurité : la clé est envoyée dans l'en-tête ``X-API-Key`` exigé par
+        toutes les routes du connecteur (sauf ``/health``).
+        Robustesse : ``timeout=8`` et capture large des erreurs réseau/HTTP ;
+        un échec est journalisé (warning) puis retourné comme ``None`` afin que
+        les routes appelantes renvoient un message convivial à l'utilisateur.
+        """
         params = request.env["ir.config_parameter"].sudo()
         base = (os.getenv("CONNECTOR_URL")
                 or params.get_param("fleet_iq.connector_url", "http://connector:8000"))
@@ -51,12 +92,22 @@ class FleetIQController(http.Controller):
             return None
 
     def _money(self, value):
+        """Formate un montant avec la devise de la société Odoo courante."""
         return formatLang(request.env, value or 0.0,
                           currency_obj=request.env.company.currency_id)
 
     # ------------------------------------------------------------ carte live
     @http.route("/fleet_iq/live", type="json", auth="user")
     def fleet_live(self, **kwargs):
+        """Fournit la position agrégée de chaque véhicule pour la carte temps réel.
+
+        Appelé par ``FleetLiveMap.load()`` toutes les 10 s (auto-refresh).
+        Délègue au connecteur ``GET /fleet/live`` qui croise :
+            - les véhicules Odoo ayant un ``vehicle_ref`` (via XML-RPC),
+            - la dernière position de chaque ``vehicle_id`` dans MongoDB.
+        Le niveau d'activité (moving/idle/stopped/stale/unknown) est calculé côté
+        connecteur à partir de la vitesse et de l'âge du dernier point GPS.
+        """
         vehicles = self._connector("/fleet/live")
         if vehicles is None:
             return {"ok": False, "vehicles": [],
@@ -69,6 +120,15 @@ class FleetIQController(http.Controller):
 
     @http.route("/fleet_iq/history", type="json", auth="user")
     def fleet_history(self, ref="", limit=120, **kwargs):
+        """Fournit l'historique GPS d'un véhicule pour tracer son trajet sur la carte.
+
+        Sécurité/validation :
+            - ``ref`` doit correspondre exactement à ``VEH-\\d{3}`` (``fullmatch``)
+              avant d'être interpolée dans l'URL du connecteur ;
+            - ``limit`` est borné entre 1 et 500 pour protéger MongoDB et l'UI.
+        Les points sont renvoyés du plus récent au plus ancien ; le composant
+        OWL les remet dans l'ordre chronologique avant de dessiner la polyligne.
+        """
         ref = (ref or "").upper()
         if not VEHICLE_RE.fullmatch(ref):
             return {"ok": False, "points": [],
@@ -86,6 +146,12 @@ class FleetIQController(http.Controller):
     # ------------------------------------------------------------ assistant
     @http.route("/fleet_iq/chat", type="json", auth="user")
     def fleet_chat(self, message="", **kwargs):
+        """Route JSON de l'assistant FleetIQ : une question -> une réponse + suggestions.
+
+        Ce n'est PAS un LLM : le traitement est deterministe (``_answer``) et
+        s'appuie sur l'ORM Odoo + le connecteur Big Data. Aucun appel externe,
+        aucune donnée envoyée hors de la stack, conformément au cahier des charges.
+        """
         text = (message or "").strip()
         if not text:
             return {"ok": True, "answer": self._help_answer(), "suggestions": SUGGESTIONS}
@@ -93,6 +159,7 @@ class FleetIQController(http.Controller):
         return {"ok": True, "answer": answer, "suggestions": SUGGESTIONS}
 
     def _help_answer(self):
+        """Message d'aide présentant les capacités réelles de l'assistant."""
         return _(
             "Je suis l'assistant FleetIQ. Je réponds à partir des données Odoo "
             "et du connecteur Big Data : missions, retards, incidents, stock, "
@@ -102,6 +169,21 @@ class FleetIQController(http.Controller):
         )
 
     def _answer(self, text):
+        """Moteur de règles NLP : détecte l'intention par mots-clés puis interroge la source.
+
+        Ordre de priorité important (du plus spécifique au plus général) :
+            1. salutations et aide ;
+            2. position GPS d'une référence ``VEH-xxx`` -> connecteur + MongoDB ;
+            3. retards -> missions ``state = late`` (ORM Odoo) ;
+            4. missions / incidents / stock / synchronisation / facturation /
+               coûts / flotte -> agrégats PostgreSQL via l'ORM ;
+            5. fallback : aide avec exemples.
+
+        Deux sources coexistent donc dans une même réponse possible :
+            - ``fleet.sync.log`` (PostgreSQL) pour l'état du journal,
+            - ``/sync/status`` (MongoDB via connecteur) pour le nombre
+              d'événements GPS, illustrant la jonction ERP ↔ Big Data.
+        """
         raw = text.strip()
         lowered = raw.lower()
         Mission = request.env["fleet.mission"]
@@ -119,10 +201,12 @@ class FleetIQController(http.Controller):
                                             "que sais-tu", "commandes")):
             return self._help_answer()
 
+        # Intention « localisation » : extraction de VEH-xxx + appel Big Data.
         ref_match = VEHICLE_RE.search(raw.upper())
         if ref_match and any(word in lowered for word in
                              ("où", "ou est", "position", "localis", "track", "carte")):
             ref = ref_match.group(0)
+            # Dernière position dans MongoDB via le connecteur (jamais PostgreSQL).
             position = self._connector(f"/vehicles/{ref}/last-position")
             if not position:
                 return _("Aucune position GPS récente pour %s dans la plateforme "
@@ -173,6 +257,7 @@ class FleetIQController(http.Controller):
             return _("%(count)s consommable(s) sous le stock minimum : %(details)s.") % {
                 "count": len(low), "details": details}
 
+        # Réponse hybride : compteurs du journal Odoo + volume GPS dans MongoDB.
         if any(word in lowered for word in ("synchron", "sync", "kafka", "mongo",
                                             "big data", "connecteur")):
             counts = {key: Sync.search_count([("status", "=", key)])
@@ -217,6 +302,15 @@ class FleetIQController(http.Controller):
     # ------------------------------------------------------------ synchro
     @http.route("/fleet_iq/sync/status", type="json", auth="user")
     def sync_status(self, **kwargs):
+        """État du centre de synchronisation : journal Odoo + santé connecteur.
+
+        Renvoie :
+            - ``counts`` / ``total`` : compteurs de ``fleet.sync.log`` par statut ;
+            - ``recent`` : 8 derniers échanges (lecture ``search_read``) ;
+            - ``connector`` : réponse de ``GET /sync/status`` (MongoDB),
+              ou ``{}`` si le connecteur est indisponible ;
+            - ``connector_ok`` : booléen de santé utilisé par l'UI OWL.
+        """
         Sync = request.env["fleet.sync.log"]
         counts = {key: Sync.search_count([("status", "=", key)])
                   for key in ("pending", "sent", "ack", "error")}
@@ -238,6 +332,18 @@ class FleetIQController(http.Controller):
 
     @http.route("/fleet_iq/sync/run", type="json", auth="user")
     def sync_run(self, **kwargs):
+        """Bouton « Synchroniser maintenant » : pousse les références Odoo -> MongoDB.
+
+        Séquence :
+            1. ``POST /sync/run`` sur le connecteur (XML-RPC Odoo -> upsert
+               ``fleet_references`` dans MongoDB) ;
+            2. création systématique d'une ligne ``fleet.sync.log`` avec un
+               ``event_id`` unique (``manual-<uuid>``) et le payload JSON ;
+            3. statut ``sent`` en cas de succès, ``error`` + message sinon.
+
+        C'est une synchronisation **de références**, pas une copie des positions
+        GPS : le flux GPS continue de circuler par Kafka/Spark/MongoDB.
+        """
         Sync = request.env["fleet.sync.log"]
         result = self._connector("/sync/run", method="POST", payload={})
         values = {

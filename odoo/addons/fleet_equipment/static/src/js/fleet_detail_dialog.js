@@ -1,5 +1,11 @@
 /** @odoo-module **/
 
+/**
+ * Fenêtre de détail du tableau de bord : présentation tabulaire exhaustive des
+ * KPI et de toutes les séries renvoyées par ``get_dashboard_data``.
+ * Utilise la même devise et les mêmes rules de formatage (fr-FR) que le dashboard.
+ */
+
 import { Component } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 

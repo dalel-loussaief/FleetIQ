@@ -1,3 +1,16 @@
+# Manifeste du module applicatif principal FleetIQ (Odoo 17).
+#
+# Dépendances :
+#   - fleet / maintenance : objets standards étendus par _inherit (sans les modifier) ;
+#   - fleet_mission : socle métier (vehicle_ref, missions, incidents) ;
+#   - web : chargement des assets OWL/JS/SCSS du backend.
+#
+# Données installées (data) : droits d'accès, fiche dashboard, séquence de
+# facturation FAC/AAAA/NNNN, vues XML, rapport QWeb PDF.
+#
+# Assets frontend (web.assets_backend) : Leaflet (carte temps réel), feuilles
+# SCSS, templates XML OWL, puis les composants JS dans leur ordre de chargement
+# (librairie -> composants -> dashboard qui les orchestre).
 {
     "name": "Fleet Equipment & Consumables",
     "version": "17.0.1.0.0",

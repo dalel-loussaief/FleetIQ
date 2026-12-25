@@ -1,7 +1,31 @@
-"""FleetIQ — Matériel / équipements et matières / consommables.
+"""FleetIQ — Matériel / équipements, consommables, facturation et pilotage.
 
-Ce module complète ``fleet_mission`` sans modifier les objets standard
-``fleet`` et ``maintenance``. Voir docs/conception_materiel_consommables.md.
+Rôle dans l'architecture (à retenir pour la soutenance) :
+    Ce module est l'extension métier principale de l'ERP. Il complète
+    ``fleet_mission`` par héritage (``_inherit``) SANS modifier les modules
+    standards ``fleet`` et ``maintenance``. Il couvre :
+
+    1. **Matériel** (``fleet.equipment``) : traceurs GPS, pneus, outils,
+       identifiés par ``ref = EQ-xxx`` et affectés à un véhicule ``VEH-xxx``.
+    2. **Consommables** (``fleet.consumable`` + ``fleet.consumable.move``) :
+       catalogue, stock calculé, mouvements d'entrée/sortie rattachés à un
+       véhicule, une mission ou une intervention de maintenance.
+    3. **Règles métier sur les objets existants** : statut opérationnel du
+       véhicule, coûts agrégés, facturation des missions (PDF QWeb).
+    4. **Traçabilité Big Data** (``fleet.sync.log``) : journal des échanges
+       Odoo ↔ Kafka/MongoDB avec ``event_id`` unique anti-doublons.
+    5. **Pilotage** (``fleet.dashboard``) : KPI descriptifs pour le dashboard
+       OWL et l'assistant (les routes JSON sont dans ``controllers.py``).
+
+Choix d'ingénierie importants :
+    - **Aucune donnée GPS brute dans PostgreSQL** : les positions restent dans
+      MongoDB ; Odoo ne stocke que les références et les agrégats métier.
+    - **Pas de Machine Learning** : tous les calculs sont déterministes
+      (comparaisons de dates/seuils, sommes, comptages).
+    - **Unicité des clés métier** : ``VEH-xxx``, ``EQ-xxx``, ``CONS-xxx``,
+      ``FAC/AAAA/NNNN`` et ``event_id`` sont garanties par contraintes SQL.
+
+Documentation détaillée : ``docs/conception_materiel_consommables.md``.
 """
 
 from datetime import timedelta
@@ -12,8 +36,17 @@ from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
 
-# ---------------------------------------------------------------- catégories
+# =====================================================================
+# 1. CATÉGORIES ET MATÉRIEL / ÉQUIPEMENTS
+# =====================================================================
 class FleetEquipmentCategory(models.Model):
+    """Catégorie fonctionnelle du matériel (ex. traceurs GPS, pneus).
+
+    Le ``code`` unique (``CAT-GPS``, ``CAT-TIRE``) sert de libellé stable pour
+    les échanges futurs avec la plateforme Big Data (topic ``equipment-events``
+    proposé dans le cahier des charges).
+    """
+
     _name = "fleet.equipment.category"
     _description = "Catégorie de matériel"
     _order = "name"
@@ -28,19 +61,33 @@ class FleetEquipmentCategory(models.Model):
     ]
 
 
-# ---------------------------------------------------------------- matériel
 class FleetEquipment(models.Model):
+    """Matériel installé sur la flotte, identifié par ``ref = EQ-xxx``.
+
+    Points clés :
+        - ``ref`` est la clé de jointure avec le Big Data (contrainte unique,
+          ``copy=False`` pour éviter les doublons à la duplication) ;
+        - ``vehicle_id`` est l'affectation *courante* ; l'historique complet est
+          porté par ``assignment_ids`` ;
+        - ``next_inspection_date`` déclenche une alerte par simple comparaison
+          de date (règle déterministe, aucune prédiction ML) ;
+        - ``sync_log_ids`` permet d'ouvrir le journal d'échange depuis la fiche.
+    """
+
     _name = "fleet.equipment"
     _description = "Matériel / équipement de flotte"
     _order = "ref"
 
+    # Clé Big Data unique (ex. EQ-001) : ne jamais dupliquer lors d'une copie.
     ref = fields.Char(string="Référence matériel", required=True, copy=False,
                       help="Référence Big Data, ex. EQ-001")
     name = fields.Char(string="Désignation", required=True)
     category_id = fields.Many2one("fleet.equipment.category", string="Catégorie")
     serial_number = fields.Char(string="Numéro de série")
+    # Affectation courante : lien vers le véhicule (lui-même lié à VEH-xxx).
     vehicle_id = fields.Many2one("fleet.vehicle", string="Véhicule affecté",
                                  help="Affectation courante (référence VEH-...)")
+    # Barre d'état de la fiche : stock -> installed -> maintenance -> scrapped.
     state = fields.Selection([
         ("stock", "En stock"),
         ("installed", "Installé"),
@@ -50,13 +97,16 @@ class FleetEquipment(models.Model):
     install_date = fields.Date(string="Date d'installation")
     install_odometer = fields.Float(string="Kilométrage à l'installation", digits=(16, 2))
     purchase_date = fields.Date(string="Date d'achat")
+    # Alimente la KPI « Valeur d'achat matériel » du tableau de bord.
     purchase_cost = fields.Float(string="Coût d'achat", digits=(16, 2))
     supplier_id = fields.Many2one("res.partner", string="Fournisseur")
+    # Rappel par règle simple (comparaison de date), sans prédiction.
     next_inspection_date = fields.Date(
         string="Prochaine inspection",
         help="Rappel par règle simple (comparaison de date), sans prédiction.")
     notes = fields.Text(string="Notes")
 
+    # Relations 1:N : historique, consommations et journal de synchronisation.
     assignment_ids = fields.One2many("fleet.equipment.assignment", "equipment_id",
                                      string="Historique des affectations")
     consumable_move_ids = fields.One2many("fleet.consumable.move", "equipment_id",
@@ -71,6 +121,13 @@ class FleetEquipment(models.Model):
 
 
 class FleetEquipmentAssignment(models.Model):
+    """Historique des affectations d'un équipement aux véhicules (1:N).
+
+    Une ligne sans ``end_date`` représente l'affectation en cours (``active``).
+    Les kilométrages de début/fin donnent une traçabilité de pose/dépose sans
+    recourir à une quelconque prédiction de durée de vie.
+    """
+
     _name = "fleet.equipment.assignment"
     _description = "Historique d'affectation du matériel"
     _order = "start_date desc"
@@ -83,27 +140,45 @@ class FleetEquipmentAssignment(models.Model):
     odometer_start = fields.Float(string="Kilométrage départ", digits=(16, 2))
     odometer_end = fields.Float(string="Kilométrage fin", digits=(16, 2))
     reason = fields.Char(string="Motif")
+    # Champ calculé et stocké : « affectation encore ouverte » <=> pas de date de fin.
     active = fields.Boolean(string="En cours", compute="_compute_active", store=True)
 
     @api.depends("end_date")
     def _compute_active(self):
+        """Calcule ``active`` : True tant que ``end_date`` n'est pas renseignée.
+
+        Stocké en base pour permettre des filtres/compteurs rapides dans les vues
+        et les domaines Odoo.
+        """
         for rec in self:
             rec.active = not bool(rec.end_date)
 
     @api.constrains("start_date", "end_date")
     def _check_dates(self):
+        """Garde-fou métier : une affectation ne peut pas se terminer avant de commencer."""
         for rec in self:
             if rec.end_date and rec.start_date and rec.end_date < rec.start_date:
                 raise ValidationError(
                     _("La date de fin d'affectation ne peut pas précéder la date de début."))
 
 
-# ------------------------------------------------------------- consommables
+# =====================================================================
+# 2. CONSOMMABLES ET MOUVEMENTS DE STOCK
+# =====================================================================
 class FleetConsumable(models.Model):
+    """Catalogue des matières/consommables, identifiés par ``ref = CONS-xxx``.
+
+    Le stock n'est PAS saisi manuellement : il est dérivé des mouvements
+    (``stock_qty = Σ entrées − Σ sorties``). Le seuil ``min_stock`` déclenche
+    une alerte visuelle (liste en rouge) et une KPI « Alertes stock », par simple
+    comparaison : aucune prévision de consommation (pas de ML).
+    """
+
     _name = "fleet.consumable"
     _description = "Matière / consommable"
     _order = "ref"
 
+    # Clé Big Data unique (ex. CONS-001).
     ref = fields.Char(string="Référence", required=True, copy=False,
                       help="Référence Big Data, ex. CONS-001")
     name = fields.Char(string="Désignation", required=True)
@@ -121,8 +196,11 @@ class FleetConsumable(models.Model):
         ("kg", "Kilogramme"),
         ("hour", "Heure"),
     ], string="Unité", default="piece", required=True)
+    # Prix de référence repris automatiquement dans un nouveau mouvement.
     unit_cost = fields.Float(string="Coût unitaire", digits=(16, 2))
+    # Seuil d'alerte : règle simple stock_qty < min_stock.
     min_stock = fields.Float(string="Stock minimum", digits=(16, 2))
+    # Calculé + stocké : recalculé automatiquement à chaque mouvement.
     stock_qty = fields.Float(string="Stock disponible", digits=(16, 2),
                              compute="_compute_stock_qty", store=True)
     supplier_id = fields.Many2one("res.partner", string="Fournisseur")
@@ -132,6 +210,14 @@ class FleetConsumable(models.Model):
 
     @api.depends("move_ids.quantity", "move_ids.move_type")
     def _compute_stock_qty(self):
+        """Recalcule le stock disponible à partir des mouvements.
+
+        Formule : ``Σ(quantité des entrées) − Σ(quantité des sorties)``.
+        Le dépendance porte sur ``quantity`` et ``move_type`` : toute création,
+        modification ou suppression d'un mouvement déclenche le recalcul.
+        Le stock peut devenir négatif : l'alerte est affichée mais l'opération
+        n'est pas bloquée (reprise d'historiques).
+        """
         for rec in self:
             qty = 0.0
             for move in rec.move_ids:
@@ -145,6 +231,18 @@ class FleetConsumable(models.Model):
 
 
 class FleetConsumableMove(models.Model):
+    """Mouvement de stock (entrée ou sortie) d'un consommable.
+
+    C'est le **fait comptable** qui alimente à la fois :
+        - le stock du catalogue (``fleet.consumable.stock_qty``),
+        - les coûts par véhicule, mission et intervention de maintenance,
+        - les séries mensuelles de coûts du tableau de bord,
+        - les réponses du chatbot sur les dépenses.
+
+    Un même mouvement peut être rattaché à plusieurs objets métier (véhicule,
+    matériel, mission, maintenance) afin d'éviter toute double saisie.
+    """
+
     _name = "fleet.consumable.move"
     _description = "Mouvement de consommable"
     _order = "date desc, id desc"
@@ -152,6 +250,7 @@ class FleetConsumableMove(models.Model):
     name = fields.Char(string="Libellé", compute="_compute_name", store=True)
     consumable_id = fields.Many2one("fleet.consumable", string="Consommable",
                                     required=True)
+    # "in" = réapprovisionnement (+), "out" = consommation (−).
     move_type = fields.Selection([
         ("in", "Entrée"),
         ("out", "Sortie"),
@@ -159,9 +258,11 @@ class FleetConsumableMove(models.Model):
     quantity = fields.Float(string="Quantité", digits=(16, 2), default=1.0,
                             required=True)
     unit_cost = fields.Float(string="Coût unitaire", digits=(16, 2))
+    # Calculé : quantity * unit_cost ; sommé dans les KPI de coûts.
     total_cost = fields.Float(string="Coût total", digits=(16, 2),
                               compute="_compute_total_cost", store=True)
     date = fields.Datetime(string="Date", default=fields.Datetime.now, required=True)
+    # Rattachements optionnels : permettent d'imputer le coût au bon objet.
     vehicle_id = fields.Many2one("fleet.vehicle", string="Véhicule")
     equipment_id = fields.Many2one("fleet.equipment", string="Matériel")
     maintenance_id = fields.Many2one("maintenance.request", string="Intervention")
@@ -174,6 +275,7 @@ class FleetConsumableMove(models.Model):
 
     @api.depends("consumable_id.ref", "consumable_id.name", "date")
     def _compute_name(self):
+        """Construit un libellé lisible : ``REF — AAAA-MM-JJ`` (ex. CONS-001 — 2026-10-16)."""
         for rec in self:
             label = rec.consumable_id.ref or rec.consumable_id.name or _("Mouvement")
             day = rec.date.date() if rec.date else fields.Date.today()
@@ -181,24 +283,44 @@ class FleetConsumableMove(models.Model):
 
     @api.depends("quantity", "unit_cost")
     def _compute_total_cost(self):
+        """Calcule le coût total du mouvement : quantité × coût unitaire.
+
+        Stocké en base pour permettre des agrégations rapides (``mapped``, ``sum``).
+        """
         for rec in self:
             rec.total_cost = rec.quantity * rec.unit_cost
 
     @api.onchange("consumable_id")
     def _onchange_consumable_id(self):
+        """Pré-remplit le coût unitaire depuis le catalogue lors de la saisie UI."""
         for rec in self:
             if rec.consumable_id:
                 rec.unit_cost = rec.consumable_id.unit_cost
 
     @api.constrains("quantity")
     def _check_quantity(self):
+        """Interdit les quantités nulles ou négatives (le sens est porté par move_type)."""
         for rec in self:
             if rec.quantity <= 0:
                 raise ValidationError(_("La quantité d'un mouvement doit être positive."))
 
 
-# ---------------------------------------------------------------- synchro
+# =====================================================================
+# 3. JOURNAL DE SYNCHRONISATION ODOO <-> BIG DATA
+# =====================================================================
 class FleetSyncLog(models.Model):
+    """Journal d'audit des échanges entre l'ERP et la plateforme Big Data.
+
+    Rôle pour la soutenance : c'est la preuve de **traçabilité** du lien Big Data.
+    Chaque tentative conserve le sens, la ressource, la référence métier, le
+    statut (``pending/sent/ack/error``), la date, le nombre de tentatives et la
+    charge utile JSON. ``event_id`` unique assure l'idempotence / anti-doublons,
+    exactement comme ``event_id`` dans les collections MongoDB.
+
+    Ce journal est affiché en temps réel par le composant OWL ``FleetSyncCenter``
+    et agrégé dans le dashboard / le chatbot.
+    """
+
     _name = "fleet.sync.log"
     _description = "Journal de synchronisation Odoo / Big Data"
     _order = "sent_at desc, id desc"
@@ -215,6 +337,7 @@ class FleetSyncLog(models.Model):
         ("statistics", "Statistiques"),
     ], string="Ressource", default="vehicle", required=True)
     record_ref = fields.Char(string="Référence enregistrement", required=True)
+    # Identifiant unique (Kafka / API) : garantit qu'un événement n'est pas traité 2 fois.
     event_id = fields.Char(string="Identifiant événement", copy=False,
                            help="Identifiant unique Kafka, ex. evt-10001")
     status = fields.Selection([
@@ -228,6 +351,7 @@ class FleetSyncLog(models.Model):
     retry_count = fields.Integer(string="Nombre de tentatives", default=0)
     payload = fields.Text(string="Données transmises (JSON)")
 
+    # Liens vers les objets métier : ouvre le journal depuis une fiche.
     vehicle_id = fields.Many2one("fleet.vehicle", string="Véhicule")
     equipment_id = fields.Many2one("fleet.equipment", string="Matériel")
     consumable_id = fields.Many2one("fleet.consumable", string="Consommable")
@@ -239,15 +363,30 @@ class FleetSyncLog(models.Model):
     ]
 
 
-# ------------------------------------------------------ extensions Odoo
+# =====================================================================
+# 4. EXTENSIONS DES MODÈLES ODOO STANDARDS (_inherit)
+# =====================================================================
 class FleetVehicleExtended(models.Model):
+    """Enrichit ``fleet.vehicle`` du statut opérationnel et des agrégats métier.
+
+    Le statut opérationnel est une **règle de priorité déterministe** :
+        ``immobilized`` > ``on_mission`` > ``available``.
+
+    Il est recalculé explicitement depuis ``fleet.mission.create/write/unlink``
+    car une mission peut changer l'état d'un véhicule sans que le champ
+    ``immobilized`` du véhicule ne change. Le champ est stocké pour servir de
+    filtre rapide dans les vues, le dashboard et le chatbot.
+    """
+
     _inherit = "fleet.vehicle"
 
+    # Statut calculé + stocké, alimenté par _compute_operational_state.
     operational_state = fields.Selection([
         ("available", "Disponible"),
         ("on_mission", "En mission"),
         ("immobilized", "Immobilisé"),
     ], string="Statut opérationnel", compute="_compute_operational_state", store=True)
+    # Drapeau manuel (panne / maintenance) : prioritaire sur toute mission.
     immobilized = fields.Boolean(string="Immobilisé", default=False,
                                  help="Panne ou maintenance en cours")
     equipment_ids = fields.One2many("fleet.equipment", "vehicle_id",
@@ -263,6 +402,17 @@ class FleetVehicleExtended(models.Model):
 
     @api.depends("immobilized")
     def _compute_operational_state(self):
+        """Détermine le statut opérationnel du véhicule (priorité immobilisé).
+
+        1. Si ``immobilized`` est vrai -> ``immobilized`` (arrêt immédiat).
+        2. Sinon, on cherche au moins une mission active (``ongoing`` ou ``late``)
+           pour ce véhicule -> ``on_mission``.
+        3. Sinon -> ``available``.
+
+        La recherche utilise ``limit=1`` : seul l'existence d'une mission active
+        importe, pas leur nombre. Cette méthode est aussi appelée manuellement
+        depuis les événements de mission (create/write/unlink).
+        """
         Mission = self.env["fleet.mission"]
         for rec in self:
             if rec.immobilized:
@@ -276,11 +426,13 @@ class FleetVehicleExtended(models.Model):
 
     @api.depends("equipment_ids")
     def _compute_equipment_count(self):
+        """Compte les équipements actuellement affectés au véhicule."""
         for rec in self:
             rec.equipment_count = len(rec.equipment_ids)
 
     @api.depends("consumable_move_ids.total_cost", "consumable_move_ids.move_type")
     def _compute_consumable_cost_total(self):
+        """Somme le coût des **sorties** de consommables imputées au véhicule."""
         for rec in self:
             rec.consumable_cost_total = sum(
                 move.total_cost for move in rec.consumable_move_ids
@@ -288,9 +440,15 @@ class FleetVehicleExtended(models.Model):
 
 
 class MaintenanceRequestExtended(models.Model):
+    """Ajoute le matériel Fleet et le coût des pièces/consommables d'une intervention.
+
+    Attention au piège Odoo : ``maintenance.request`` possède déjà un champ
+    standard ``equipment_id`` (objet ``maintenance.equipment``). Le matériel de
+    notre extension vit donc dans ``fleet_equipment_id`` pour éviter tout conflit.
+    """
+
     _inherit = "maintenance.request"
 
-    # Ne pas confondre avec le champ standard 'equipment_id' de maintenance.
     fleet_equipment_id = fields.Many2one("fleet.equipment", string="Matériel Fleet")
     consumable_move_ids = fields.One2many("fleet.consumable.move", "maintenance_id",
                                           string="Consommables utilisés")
@@ -299,11 +457,21 @@ class MaintenanceRequestExtended(models.Model):
 
     @api.depends("consumable_move_ids.total_cost")
     def _compute_consumable_cost_total(self):
+        """Agrège le coût total des consommables utilisés pendant l'intervention."""
         for rec in self:
             rec.consumable_cost_total = sum(rec.consumable_move_ids.mapped("total_cost"))
 
 
 class FleetMissionExtended(models.Model):
+    """Extension de ``fleet.mission`` : consommations, facturation et cohérence d'état.
+
+    Trois responsabilités :
+        1. Imputer les consommables d'une mission (``consumable_move_ids``).
+        2. Calculer et valider une facture (HT / TVA / TTC) avec numéro unique.
+        3. Recalculer le statut opérationnel des véhicules à chaque changement
+           de mission (create / write / unlink).
+    """
+
     _inherit = "fleet.mission"
 
     consumable_move_ids = fields.One2many("fleet.consumable.move", "mission_id",
@@ -340,6 +508,12 @@ class FleetMissionExtended(models.Model):
 
     @api.depends("distance_km", "unit_price")
     def _compute_amount_untaxed(self):
+        """Calcule le montant HT : distance (km) × prix au km.
+
+        ``readonly=False`` sur le champ : l'utilisateur peut ajuster manuellement
+        le HT (ex. forfait ou remise) ; dans ce cas la valeur n'est pas écrasée
+        tant que ``distance_km`` ou ``unit_price`` ne changent pas.
+        """
         for mission in self:
             if mission.distance_km and mission.unit_price:
                 mission.amount_untaxed = mission.distance_km * mission.unit_price
@@ -348,12 +522,20 @@ class FleetMissionExtended(models.Model):
 
     @api.depends("amount_untaxed", "tax_rate")
     def _compute_amount_tax_total(self):
+        """Calcule TVA et total TTC à partir du HT et du taux de TVA (19 % par défaut)."""
         for mission in self:
             mission.amount_tax = mission.amount_untaxed * (mission.tax_rate or 0.0) / 100.0
             mission.amount_total = mission.amount_untaxed + mission.amount_tax
 
     def action_generate_invoice(self):
-        """Attribue une référence et valide la facture de la mission."""
+        """Attribue un numéro ``FAC/AAAA/NNNN`` et valide la facture de la mission.
+
+        Idempotent : une mission déjà numérotée garde son numéro et sa date.
+        La séquence ``fleet.mission.invoice`` (``data/sequence.xml``) est alignée
+        sur la plus grande référence existante pour éviter les doublons.
+        Cette méthode est appelée aussi bien par le bouton UI que par le
+        mécanisme d'impression QWeb (voir ``IrActionsReport`` plus bas).
+        """
         today = fields.Date.context_today(self)
         for mission in self:
             values = {}
@@ -370,21 +552,29 @@ class FleetMissionExtended(models.Model):
         return True
 
     def action_print_invoice(self):
-        """Génère la référence si besoin puis lance l'impression PDF."""
+        """Bouton « Facturer & imprimer » : numérote, valide puis lance le PDF QWeb."""
         self.action_generate_invoice()
         report = self.env.ref("fleet_equipment.action_report_mission_invoice")
         return report.report_action(self)
 
     def _vehicles_to_recompute(self):
+        """Retourne les véhicules impactés par un changement sur ces missions."""
         return self.mapped("vehicle_id")
 
     @api.model_create_multi
     def create(self, vals_list):
+        """Après création d'une mission, recalcule le statut des véhicules concernés."""
         missions = super().create(vals_list)
         missions._vehicles_to_recompute()._compute_operational_state()
         return missions
 
     def write(self, vals):
+        """Recalcule le statut opérationnel si l'état ou le véhicule change.
+
+        On garde les véhicules *avant* et *après* écriture (``vehicles | ...``)
+        pour couvrir le cas d'une mission réaffectée d'un véhicule à un autre :
+        l'ancien véhicule peut redevenir disponible et le nouveau devenir occupé.
+        """
         vehicles = self._vehicles_to_recompute()
         res = super().write(vals)
         if "state" in vals or "vehicle_id" in vals:
@@ -392,14 +582,29 @@ class FleetMissionExtended(models.Model):
         return res
 
     def unlink(self):
+        """Après suppression, recalcule le statut des véhicules encore existants."""
         vehicles = self._vehicles_to_recompute()
         res = super().unlink()
         vehicles.exists()._compute_operational_state()
         return res
 
 
-# ------------------------------------------------------------ tableau de bord
+# =====================================================================
+# 5. TABLEAU DE BORD (KPI DESCRIPTIFS) — API DU DASHBOARD OWL
+# =====================================================================
 class FleetDashboard(models.Model):
+    """Indicateurs métier calculés à la lecture, sans prédiction.
+
+    Deux façons de consommer ces indicateurs :
+        - les champs calculés ``_compute_kpis`` (fiche Odoo classique) ;
+        - ``get_dashboard_data(months)`` : une seule méthode ``@api.model``
+          qui renvoie un dictionnaire complet (KPI + séries + missions récentes)
+          consommé par le composant OWL ``FleetDashboard`` via ``orm.call``.
+
+    Important : les compteurs liés au Big Data (événements GPS, latence, débit)
+    ne sont PAS dupliqués ici ; ils viennent du connecteur FastAPI / MongoDB.
+    """
+
     _name = "fleet.dashboard"
     _description = "Tableau de bord FleetIQ (indicateurs descriptifs)"
     _rec_name = "name"
@@ -442,6 +647,12 @@ class FleetDashboard(models.Model):
     sync_error_count = fields.Integer(string="Échanges en erreur", compute="_compute_kpis")
 
     def _compute_kpis(self):
+        """Calcule tous les champs KPI de la fiche Odoo (compteurs et sommes).
+
+        Les requêtes communes (mouvements des 30 derniers jours, équipements,
+        consommables actifs) sont chargées une seule fois avant la boucle pour
+        limiter les accès à la base. Aucune donnée GPS brute n'est lue ici.
+        """
         Vehicle = self.env["fleet.vehicle"]
         Mission = self.env["fleet.mission"]
         Incident = self.env["fleet.incident"]
@@ -497,10 +708,22 @@ class FleetDashboard(models.Model):
     # ------------------------------------------------------ API graphiques
     @api.model
     def get_dashboard_data(self, months=6):
-        """Charge en une requête les KPI et séries utilisés par le dashboard.
+        """API JSON du tableau de bord OWL : KPI + séries + missions récentes.
 
-        Méthode volontairement descriptive (aucune prédiction) : comptages par
-        état, coûts réels et chiffre d'affaires facturé sur les N derniers mois.
+        Paramètre :
+            months (int) : nombre de mois d'historique, borné entre 1 et 12
+                           (défaut 6). Valeur invalidée -> repli sur 6.
+
+        Retour (dict) :
+            ``currency``, ``period_months``, ``vehicles`` (options de filtre),
+            ``kpis`` (liste de 7 cartes : valeur, format, icône, tonalité, aide),
+            ``charts`` (répartitions par état + séries mensuelles coûts/CA + top 5),
+            ``recent_missions`` (8 dernières missions avec référence Big Data).
+
+        Pourquoi cette méthode est importante en soutenance :
+            elle montre que l'ERP expose une **API de lecture agrégée** au
+            frontend Odoo, au lieu de laisser le navigateur interroger chaque
+            modèle un par un. Tout est strictement descriptif (aucun ML).
         """
         try:
             months = max(1, min(int(months or 6), 12))
@@ -702,7 +925,7 @@ class FleetDashboard(models.Model):
 
     @api.model
     def _format_money(self, value, currency):
-        """Petit formatage localisé pour les textes d'aide des KPI."""
+        """Formate un montant selon la devise pour les textes d'aide des KPI."""
         try:
             from odoo.tools.misc import formatLang
             return formatLang(self.env, value, currency_obj=currency)
@@ -710,7 +933,7 @@ class FleetDashboard(models.Model):
             return ("%.2f %s" % (value or 0.0, currency.symbol or "")).strip()
 
     def action_refresh(self):
-        """Force le recalcul des indicateurs et rouvre la fiche."""
+        """Bouton « Rafraîchir les indicateurs » : invalide le cache et rouvre la fiche."""
         self.invalidate_recordset()
         return {
             "type": "ir.actions.act_window",
@@ -721,13 +944,27 @@ class FleetDashboard(models.Model):
         }
 
 
-# ------------------------------------------------------- impression facture
+# =====================================================================
+# 6. GARDE-FOU SUR L'IMPRESSION DES FACTURES (QWEB)
+# =====================================================================
 class IrActionsReport(models.Model):
-    """Garantit qu'une facture imprimée possède toujours un numéro."""
+    """Garantit qu'aucune facture de mission ne soit imprimée sans numéro.
+
+    Problème résolu : un utilisateur peut lancer « Imprimer → Facture de mission »
+    sans passer par le bouton « Facturer & imprimer ». En surchargeant les points
+    d'entrée du moteur de rapport (``report_action``, ``_render_qweb_pdf``,
+    ``_render_qweb_html``), on numérote et valide systématiquement la mission
+    avant le rendu QWeb. Le PDF contient donc toujours ``FAC/AAAA/NNNN``.
+    """
 
     _inherit = "ir.actions.report"
 
     def _ensure_mission_invoice_number(self, report_ref, res_ids):
+        """Vérifie le rapport ciblé puis appelle ``action_generate_invoice``.
+
+        Accepte ``report_ref`` sous forme de chaîne ou d'enregistrement, et
+        ``res_ids`` sous forme de recordset ou de liste d'identifiants.
+        """
         report = self._get_report(report_ref) if isinstance(report_ref, str) else report_ref
         if report and report.report_name == "fleet_equipment.report_mission_invoice" and res_ids:
             if isinstance(res_ids, models.Model):
@@ -735,6 +972,7 @@ class IrActionsReport(models.Model):
             self.env["fleet.mission"].browse(res_ids).action_generate_invoice()
 
     def report_action(self, docids, data=None, config=True):
+        """Point d'entrée depuis un bouton/balise : numérote avant d'ouvrir le rapport."""
         if self.report_name == "fleet_equipment.report_mission_invoice" and docids:
             if isinstance(docids, models.Model):
                 missions = docids
@@ -744,9 +982,11 @@ class IrActionsReport(models.Model):
         return super().report_action(docids, data=data, config=config)
 
     def _render_qweb_pdf(self, report_ref, res_ids=None, data=None):
+        """Sécurité au rendu PDF (impression directe / programme)."""
         self._ensure_mission_invoice_number(report_ref, res_ids)
         return super()._render_qweb_pdf(report_ref, res_ids=res_ids, data=data)
 
     def _render_qweb_html(self, report_ref, docids, data=None):
+        """Sécurité au rendu HTML (aperçu / export)."""
         self._ensure_mission_invoice_number(report_ref, docids)
         return super()._render_qweb_html(report_ref, docids, data=data)
