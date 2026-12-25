@@ -22,10 +22,25 @@
                             <span t-if="state.trailError"
                                   class="o_fq_live_trail o_fq_live_trail--error"
                                   t-esc="state.trailError"></span>
+                            <span t-if="state.simRunning" class="o_fq_live_sim">
+                                <i class="fa fa-satellite-dish"></i>
+                                Simulation active : <t t-esc="state.simInfo"/>
+                            </span>
+                            <span t-if="state.simError"
+                                  class="o_fq_live_trail o_fq_live_trail--error"
+                                  t-esc="state.simError"></span>
                         </div>
                     </div>
                 </div>
                 <div class="o_fq_live_actions">
+                    <button type="button"
+                            t-attf-class="btn btn-sm o_fq_sim_btn {{ state.simRunning ? 'o_fq_sim_btn--running' : 'btn-primary' }}"
+                            t-on-click="() => this.toggleSimulation()"
+                            t-att-disabled="state.simBusy">
+                        <i t-attf-class="fa {{ state.simBusy ? 'fa-circle-o-notch fa-spin' : (state.simRunning ? 'fa-stop' : 'fa-play') }}"></i>
+                        <t t-if="state.simBusy">Simulation…</t>
+                        <t t-else="" t-esc="state.simRunning ? 'Arrêter la simulation' : 'Démarrer la simulation live'"/>
+                    </button>
                     <label class="o_fq_switch">
                         <input type="checkbox" t-model="state.autoRefresh"/>
                         <span>Auto 10 s</span>
@@ -90,7 +105,9 @@
                         </span>
                     </button>
                     <p class="o_fq_footnote o_fq_live_footnote">
-                        Cliquez sur un véhicule pour afficher son trajet GPS récent. Les
+                        Cliquez sur un véhicule pour afficher son trajet GPS récent, ou
+                        utilisez « Démarrer la simulation live » pour émettre de vraies
+                        positions dans Kafka (Kafka → Spark → MongoDB → connecteur). Les
                         coordonnées restent dans MongoDB ; Odoo ne reçoit que la position
                         agrégée via le connecteur.
                     </p>

@@ -1,19 +1,23 @@
-"""Connecteur FleetIQ : Odoo (ERP) <-> MongoDB (Big Data).
+"""Connecteur FleetIQ : Odoo (ERP) <-> MongoDB (Big Data) + simulateur live.
 
   Odoo    -> API : véhicules et références (XML-RPC, /xmlrpc/2/object)
   MongoDB -> API : dernière position, historique, statistiques
+  Kafka   <- API : simulateur GPS pilotable depuis la carte Odoo
 
 Toutes les routes (sauf /health) exigent l'en-tête  X-API-Key.
 """
 import os
+import re
 import xmlrpc.client
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query
-from pydantic import BaseModel
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Path, Query
+from pydantic import BaseModel, Field
 from pymongo import DESCENDING, MongoClient, UpdateOne
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
+
+from simulator import GPSSimulator
 
 API_KEY = os.getenv("CONNECTOR_API_KEY", "")
 MONGO_URI = os.getenv("MONGO_URI", "")
@@ -32,6 +36,15 @@ REF_PATTERN = r"^VEH-\d{3}$"
 app = FastAPI(title="FleetIQ Connector", version="1.0.0")
 _mongo: Optional[MongoClient] = None
 _odoo_uid: Optional[int] = None
+
+# Simulateur GPS temps réel : émet dans Kafka (vehicle-gps) quand on clique sur
+# « Démarrer la simulation » dans la carte Odoo. Les événements passent ensuite
+# par Spark -> MongoDB -> /fleet/live -> la carte (chaîne Big Data complète).
+_simulator = GPSSimulator(
+    bootstrap=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092"),
+    topic=os.getenv("KAFKA_TOPIC_GPS", "vehicle-gps"),
+    interval=float(os.getenv("SIM_INTERVAL_SECONDS", "1")),
+)
 
 
 # ---------------------------------------------------------------- sécurité
@@ -151,6 +164,21 @@ class SyncResult(BaseModel):
     gps_events: int
     statistics: int
     synced_at: str
+
+
+class SimStartRequest(BaseModel):
+    # Si omis, on simule tous les véhicules Odoo ayant un vehicle_ref.
+    vehicle_ref: Optional[str] = Field(default=None, pattern=REF_PATTERN)
+    interval: Optional[float] = Field(default=None, ge=0.2, le=10.0)
+
+
+class SimStatus(BaseModel):
+    running: bool
+    vehicles: List[str]
+    interval_seconds: float
+    sent: int
+    topic: str
+    source: str
 
 
 def level_from_speed(speed: Optional[float]) -> str:
@@ -331,3 +359,33 @@ def sync_run():
         statistics=db[COL_STATS].estimated_document_count(),
         synced_at=iso(now),
     )
+
+
+# ---------------------------------------------------------------- simulateur live
+@app.get("/simulator/status", response_model=SimStatus, dependencies=[Depends(check_key)])
+def simulator_status():
+    """État du simulateur GPS (utilisé par le bouton de la carte Odoo)."""
+    return _simulator.status()
+
+
+@app.post("/simulator/start", response_model=SimStatus, dependencies=[Depends(check_key)])
+def simulator_start(body: SimStartRequest = Body(default_factory=SimStartRequest)):
+    """Démarre l'émission GPS réelle vers Kafka pour un véhicule ou toute la flotte.
+
+    Les références sont issues d'Odoo (XML-RPC) : on ne simule que des véhicules
+    existants dans l'ERP, garantissant la cohérence ``VEH-xxx``.
+    """
+    if body.vehicle_ref:
+        refs = [body.vehicle_ref]
+    else:
+        refs = [rec["vehicle_ref"] for rec in odoo_vehicles()
+                if re.fullmatch(REF_PATTERN, rec["vehicle_ref"] or "")]
+    if not refs:
+        raise HTTPException(status_code=404, detail="Aucun véhicule Odoo avec référence Big Data")
+    return _simulator.start(refs, body.interval)
+
+
+@app.post("/simulator/stop", response_model=SimStatus, dependencies=[Depends(check_key)])
+def simulator_stop():
+    """Arrête le simulateur GPS (les dernières positions restent dans MongoDB)."""
+    return _simulator.stop()

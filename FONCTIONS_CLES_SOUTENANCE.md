@@ -44,6 +44,8 @@ Le jury ne vous demandera pas de réciter tout le code. Il attend que vous **ma�
 5. **Centre de synchronisation** : journal `fleet.sync.log` + bouton « Synchroniser maintenant » → `fleet_references`.
 6. **Facture PDF** : bouton « Facturer & imprimer » → numéro `FAC/AAAA/NNNN` garanti.
 
+> **Astuce démo :** le bouton **« Démarrer la simulation live »** de la carte lance de vraies positions GPS dans Kafka (voir [`SIMULATION_LIVE.md`](SIMULATION_LIVE.md)) : aucun terminal n'est nécessaire pendant la soutenance.
+
 ---
 
 ## 2. Analyse détaillée des fonctions importantes

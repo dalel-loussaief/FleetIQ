@@ -65,6 +65,11 @@ export class FleetLiveMap extends Component {
             trailLoading: false,
             trailError: null,
             autoRefresh: true,
+            // État du simulateur GPS pilotable depuis la carte (démo temps réel).
+            simRunning: false,
+            simBusy: false,
+            simError: null,
+            simInfo: "",
         });
         this.map = null;
         this.markers = {};
@@ -74,7 +79,10 @@ export class FleetLiveMap extends Component {
         this.timer = null;
         this._fitted = false;
 
-        onWillStart(() => this.load());
+        onWillStart(async () => {
+            await this.load();
+            await this.loadSimStatus();
+        });
         onMounted(() => {
             this.initMap();
             if (this.state.selected) {
@@ -177,6 +185,50 @@ export class FleetLiveMap extends Component {
     /** Sélectionne un véhicule : charge son historique GPS (120 points max)
      *  puis trace son parcours avec la méthode drawTrail().
      */
+    // ------------------------------------------------------ simulateur live
+    /** Interroge le connecteur pour refléter l'état réel du simulateur GPS. */
+    async loadSimStatus() {
+        try {
+            const result = await this.rpc("/fleet_iq/sim/status");
+            if (result.ok && result.status) {
+                this.state.simRunning = Boolean(result.status.running);
+                this.state.simInfo = result.status.running
+                    ? `${(result.status.vehicles || []).join(", ")} · ${result.status.interval_seconds} s`
+                    : "";
+            }
+        } catch (error) {
+            this.state.simError = error.message || String(error);
+        }
+    }
+
+    /** Bouton « Démarrer / Arrêter la simulation » : pilote le vrai flux Kafka.
+     *
+     * Si un véhicule est sélectionné, seul celui-ci se déplace ; sinon toute la
+     * flotte Odoo est simulée. Le déplacement passe par :
+     *   Kafka (vehicle-gps) -> Spark -> MongoDB -> /fleet_iq/live -> cette carte.
+     */
+    async toggleSimulation() {
+        if (this.state.simBusy) {
+            return;
+        }
+        this.state.simBusy = true;
+        this.state.simError = null;
+        try {
+            const route = this.state.simRunning ? "/fleet_iq/sim/stop" : "/fleet_iq/sim/start";
+            const payload = this.state.simRunning ? {} : { ref: this.state.selected || "" };
+            const result = await this.rpc(route, payload);
+            if (!result.ok) {
+                throw new Error(result.error || _t("Simulation indisponible."));
+            }
+            await this.loadSimStatus();
+            await this.load();
+        } catch (error) {
+            this.state.simError = error.message || String(error);
+        } finally {
+            this.state.simBusy = false;
+        }
+    }
+
     async selectVehicle(ref) {
         if (!ref) {
             return;

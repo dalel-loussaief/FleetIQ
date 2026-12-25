@@ -60,11 +60,35 @@
         color: #a2321f;
     }
 
+    .o_fq_live_sim {
+        color: #2e7d6f;
+        font-weight: 600;
+    }
+
     .o_fq_live_actions {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 0.5rem;
+    }
+
+    .o_fq_sim_btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-weight: 600;
+
+        &--running {
+            color: #fff;
+            background: #c0442f;
+            border-color: #c0442f;
+
+            &:hover, &:focus {
+                color: #fff;
+                background: #a2321f;
+                border-color: #a2321f;
+            }
+        }
     }
 
     .o_fq_switch {

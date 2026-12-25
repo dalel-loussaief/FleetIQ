@@ -364,3 +364,58 @@ class FleetIQController(http.Controller):
         values.update({"status": "sent"})
         log = Sync.create(values)
         return {"ok": True, "result": result, "log_id": log.id}
+
+    # ------------------------------------------------------- simulateur live
+    def _log_sim_action(self, action, result):
+        """Trace l'action du simulateur dans ``fleet.sync.log`` (audit soutenance)."""
+        refs = (result or {}).get("vehicles") or []
+        self.env["fleet.sync.log"].create({
+            "direction": "out",
+            "resource_type": "vehicle",
+            "record_ref": refs[0] if len(refs) == 1 else "FLEET",
+            "event_id": "sim-%s" % uuid.uuid4().hex[:12],
+            "status": "sent" if result else "error",
+            "sent_at": fields.Datetime.now(),
+            "error_message": False if result else _("Connecteur Big Data indisponible."),
+            "payload": json.dumps({"action": action, **(result or {})},
+                                  ensure_ascii=False),
+        })
+
+    @http.route("/fleet_iq/sim/status", type="json", auth="user")
+    def sim_status(self, **kwargs):
+        """État du simulateur GPS exposé par le connecteur (bouton de la carte)."""
+        status = self._connector("/simulator/status")
+        return {"ok": status is not None, "status": status or {}}
+
+    @http.route("/fleet_iq/sim/start", type="json", auth="user")
+    def sim_start(self, ref="", interval=None, **kwargs):
+        """Démarre la simulation GPS réelle : un véhicule sélectionné ou toute la flotte.
+
+        Les événements partent dans Kafka (vehicle-gps) puis Spark -> MongoDB :
+        la carte les reçoit via le polling normal de ``/fleet_iq/live``.
+        """
+        ref = (ref or "").upper()
+        if ref and not VEHICLE_RE.fullmatch(ref):
+            return {"ok": False, "error": _("Référence véhicule invalide.")}
+        payload = {}
+        if ref:
+            payload["vehicle_ref"] = ref
+        if interval is not None:
+            try:
+                payload["interval"] = max(0.2, min(float(interval), 10.0))
+            except (TypeError, ValueError):
+                pass
+        result = self._connector("/simulator/start", method="POST", payload=payload)
+        if result is None:
+            return {"ok": False, "error": _("Connecteur Big Data indisponible.")}
+        self._log_sim_action("start", result)
+        return {"ok": True, "status": result}
+
+    @http.route("/fleet_iq/sim/stop", type="json", auth="user")
+    def sim_stop(self, **kwargs):
+        """Arrête le simulateur GPS via le connecteur."""
+        result = self._connector("/simulator/stop", method="POST", payload={})
+        if result is None:
+            return {"ok": False, "error": _("Connecteur Big Data indisponible.")}
+        self._log_sim_action("stop", result)
+        return {"ok": True, "status": result}

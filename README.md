@@ -17,6 +17,7 @@ disponible sans commande supplémentaire.
 | Service | URL |
 |---|---|
 | Odoo | http://localhost:8070 |
+| Simulation live (bouton carte Odoo) | voir [`SIMULATION_LIVE.md`](SIMULATION_LIVE.md) |
 | Swagger (connecteur) | http://localhost:8000/docs |
 | ReDoc | http://localhost:8000/redoc |
 | OpenAPI JSON | http://localhost:8000/openapi.json |
